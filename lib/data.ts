@@ -198,6 +198,30 @@ export async function materializeDue(sb: SupabaseClient) {
   }
 }
 
+/** Serinin bitiş tarihinden (recurrence_end) SONRAYA düşen, otomatik üretilmiş
+ *  ve henüz yapılmamış tekrarları siler. Normalde böyle satır olmamalı; ama
+ *  bir seri "bu ve sonraki dersler" ile taşınırken arkaplan üretim işi aynı
+ *  anda çalışırsa, taşınan dersin eski gününde bir kopya kalabiliyordu.
+ *  Sadece serinin kendi deseninde (aynı gün + aynı saat) olan satırlara
+ *  dokunulur; tek başına başka bir güne/saate taşınmış dersler korunur. */
+async function removeStrayInstances(sb: SupabaseClient, m: any) {
+  if (!m.recurrence_end) return;
+  const { data: rows } = await sb
+    .from("planned")
+    .select("id, lesson_date, lesson_time")
+    .eq("parent_plan_id", m.id)
+    .eq("status", "planned")
+    .is("materialized_lesson_id", null)
+    .gt("lesson_date", m.recurrence_end);
+  const weekday = m.weekday ?? (new Date(`${m.lesson_date}T00:00:00`).getDay() + 6) % 7;
+  const stray = (rows || []).filter(
+    (r: any) =>
+      r.lesson_time === m.lesson_time &&
+      (new Date(`${r.lesson_date}T00:00:00`).getDay() + 6) % 7 === weekday
+  );
+  if (stray.length) await sb.from("planned").delete().in("id", stray.map((r: any) => r.id));
+}
+
 /** Tekrarlayan (haftalık) planların ileriki/geçmiş 90 günlük tekil kayıtlarını oluşturur.
  *  Her yeni kayıt, kendi tarihinin ait olduğu ayın geçerli (aylık) ücretini kullanır. */
 export async function ensureRecurringInstances(sb: SupabaseClient, untilDays = 90) {
@@ -213,7 +237,16 @@ export async function ensureRecurringInstances(sb: SupabaseClient, untilDays = 9
     .is("parent_plan_id", null);
   if (error) throw error;
 
-  for (const m of masters || []) {
+  for (const listed of masters || []) {
+    // Liste başta bir kez okunuyor ve döngü birkaç saniye sürebiliyor; bu
+    // arada kullanıcı bir seriyi "bu ve sonraki dersler" ile taşımış olabilir
+    // (master'ın recurrence_end'i değişmiş olabilir). Eski veriyle üretim
+    // yaparsak taşınan dersin ESKİ gününe yeni bir kopya ekleriz. Bu yüzden
+    // her master'ı üretimden hemen önce taze oku.
+    const { data: fresh } = await sb.from("planned").select("*").eq("id", listed.id).maybeSingle();
+    if (!fresh || !fresh.recurring || fresh.parent_plan_id !== null) continue;
+    const m = fresh;
+    await removeStrayInstances(sb, m);
     const masterDate = new Date(`${m.lesson_date}T00:00:00`);
     const weekday = m.weekday ?? (masterDate.getDay() + 6) % 7;
     const recEnd = m.recurrence_end ? new Date(`${m.recurrence_end}T00:00:00`) : end;
@@ -607,11 +640,29 @@ export type RecurringScope = "one" | "future";
  *  gelecek dersler eski gün/saatinde kalır. Düzenlenen ders, bu noktadan
  *  itibaren serinin yeni deseni (yeni gün/saat) haline gelir.
  */
+/** "Bu ve sonraki dersler" işleminin İLK adımı: eski seriyi, düzenlenen
+ *  dersin tarihinden önceki güne kadar sınırla. Bu, satırlar taşınmadan /
+ *  silinmeden ÖNCE yapılmalı; yoksa arada çalışan arkaplan üretim işi
+ *  (ensureRecurringInstances) eski günü boş görüp oraya yeni bir ders ekler
+ *  ve taşınan ders eski gününde de "kalmış" gibi görünür.
+ *  Serinin taşınmadan önceki orijinal bitiş tarihini döner. */
+async function capSeriesBefore(sb: SupabaseClient, ev: CalendarEvent): Promise<string | null> {
+  const masterId = ev.parent_plan_id || ev.plan_id;
+  if (!masterId) return null;
+  const { data: master } = await sb.from("planned").select("recurrence_end").eq("id", masterId).maybeSingle();
+  if (masterId !== ev.plan_id) {
+    const dayBefore = toISODate(addDays(new Date(`${ev.lesson_date}T00:00:00`), -1));
+    await sb.from("planned").update({ recurrence_end: dayBefore }).eq("id", masterId);
+  }
+  return master?.recurrence_end ?? null;
+}
+
 async function propagateRecurringChange(
   sb: SupabaseClient,
   ev: CalendarEvent,
   changes: { date: string; time: string; fee?: number; topic?: string; studentId?: number },
-  scope: RecurringScope
+  scope: RecurringScope,
+  originalEnd: string | null
 ) {
   if (scope === "one") return;
   const masterId = ev.parent_plan_id || ev.plan_id;
@@ -639,19 +690,13 @@ async function propagateRecurringChange(
     await sb.from("planned").update({ ...extra, lesson_date: shiftedDate, parent_plan_id: ev.plan_id }).eq("id", r.id);
   }
 
-  const { data: master } = await sb.from("planned").select("recurrence_end").eq("id", masterId).maybeSingle();
-  if (masterId !== ev.plan_id) {
-    // Eski deseni, düzenlenen dersin tarihinden önce durdur; öncesi eski
-    // gününde kalmaya devam eder.
-    const dayBefore = toISODate(addDays(new Date(`${ev.lesson_date}T00:00:00`), -1));
-    await sb.from("planned").update({ recurrence_end: dayBefore }).eq("id", masterId);
-  }
+  // (Eski seri, capSeriesBefore ile en başta zaten sınırlandı.)
   // Düzenlenen ders, bu tarihten itibaren serinin yeni deseni olur.
   await sb.from("planned").update({
     recurring: true,
     parent_plan_id: null,
     weekday: newWeekday,
-    recurrence_end: master?.recurrence_end ?? null,
+    recurrence_end: originalEnd,
   }).eq("id", ev.plan_id);
 }
 
@@ -756,6 +801,8 @@ export async function saveEvent(
     return;
   }
 
+  const originalEnd = scope === "future" ? await capSeriesBefore(sb, ev) : null;
+
   if (ev.lesson_id) {
     await sb
       .from("lessons")
@@ -773,7 +820,8 @@ export async function saveEvent(
     sb,
     ev,
     { date: updated.date, time: updated.time, fee: updated.fee, topic: updated.topic, studentId: updated.studentId },
-    scope
+    scope,
+    originalEnd
   );
 }
 
@@ -826,6 +874,11 @@ export async function deleteEvent(sb: SupabaseClient, ev: CalendarEvent, scope: 
   const masterId = ev.parent_plan_id || ev.plan_id;
   if (!masterId) return;
 
+  // Eski deseni, satırları silmeden ÖNCE bu tarihten önce durdur; öncesindeki
+  // (henüz gerçekleşmemiş) dersler etkilenmesin. Önce yapılmazsa arkaplan
+  // üretim işi silinen haftaları hemen geri ekleyebiliyordu.
+  await capSeriesBefore(sb, ev);
+
   const { data: linked } = await sb
     .from("planned")
     .select("id, materialized_lesson_id, lesson_date")
@@ -837,13 +890,6 @@ export async function deleteEvent(sb: SupabaseClient, ev: CalendarEvent, scope: 
   }
   const ids = (linked || []).map((r: any) => r.id);
   if (ids.length) await sb.from("planned").delete().in("id", ids);
-
-  // Eski deseni bu tarihten önce durdur; öncesindeki (henüz gerçekleşmemiş)
-  // dersler etkilenmesin.
-  if (masterId !== ev.plan_id) {
-    const dayBefore = toISODate(addDays(new Date(`${ev.lesson_date}T00:00:00`), -1));
-    await sb.from("planned").update({ recurrence_end: dayBefore }).eq("id", masterId);
-  }
 }
 
 export async function moveCalendarItem(sb: SupabaseClient, ev: CalendarEvent, newDate: string, newTime: string, scope: RecurringScope) {
@@ -854,6 +900,8 @@ export async function moveCalendarItem(sb: SupabaseClient, ev: CalendarEvent, ne
     await detachSingleFromMaster(sb, ev, { date: newDate, time: newTime });
     return;
   }
+
+  const originalEnd = scope === "future" ? await capSeriesBefore(sb, ev) : null;
 
   const weekday = (new Date(`${newDate}T00:00:00`).getDay() + 6) % 7;
   const isFuture = new Date(`${newDate}T${newTime}:00`) > new Date();
@@ -878,7 +926,7 @@ export async function moveCalendarItem(sb: SupabaseClient, ev: CalendarEvent, ne
     }
   }
 
-  await propagateRecurringChange(sb, ev, { date: newDate, time: newTime }, scope);
+  await propagateRecurringChange(sb, ev, { date: newDate, time: newTime }, scope, originalEnd);
 }
 
 // ============ DERSLER / RAPORLAR listesi ============
