@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -100,6 +101,10 @@ export default function LoginPage() {
 
         <p className="text-xs text-muted text-center mt-6">
           Bu, verilerinize yalnızca sizin erişebileceğiniz özel bir uygulamadır.
+        </p>
+        <p className="text-xs text-muted text-center mt-3 space-x-3">
+          <Link href="/privacy" className="hover:text-white underline">Gizlilik Politikası</Link>
+          <Link href="/terms" className="hover:text-white underline">Kullanım Koşulları</Link>
         </p>
       </div>
     </div>

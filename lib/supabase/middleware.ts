@@ -27,9 +27,20 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const isAuthRoute = request.nextUrl.pathname.startsWith("/login");
+  const path = request.nextUrl.pathname;
+  const isAuthRoute = path.startsWith("/login");
+  // Giriş yapmadan herkesin görebileceği sayfalar (tanıtım, gizlilik, koşullar).
+  // Google OAuth doğrulaması bu sayfalara oturum açmadan erişebilmeli.
+  const isPublicPage = path === "/" || path === "/privacy" || path === "/terms";
 
-  if (!user && !isAuthRoute) {
+  // Giriş yapmış kullanıcı ana adrese gelirse doğrudan uygulamaya geçsin.
+  if (user && path === "/") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/dashboard";
+    return NextResponse.redirect(url);
+  }
+
+  if (!user && !isAuthRoute && !isPublicPage) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);

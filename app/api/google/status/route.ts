@@ -20,12 +20,18 @@ export async function GET(request: Request) {
 
   if (!tokenRow) return NextResponse.json({ connected: false });
 
-  // Token var mı diye değil, gerçekten çalışıyor mu diye test et
+  // Token var mı diye değil, gerçekten çalışıyor mu diye test et.
+  // Sadece bu uygulamanın kendi oluşturduğu (gizli etiketli) etkinlikler
+  // sorgulanır; kullanıcının takvimindeki diğer etkinlikler okunmaz.
   try {
     const oauth2Client = getOAuth2Client(origin);
     oauth2Client.setCredentials({ refresh_token: tokenRow.refresh_token });
     const cal = google.calendar({ version: "v3", auth: oauth2Client });
-    await cal.events.list({ calendarId: "primary", maxResults: 1 });
+    await cal.events.list({
+      calendarId: "primary",
+      privateExtendedProperty: ["appSource=ders-takip"],
+      maxResults: 1,
+    });
     return NextResponse.json({ connected: true });
   } catch {
     return NextResponse.json({ connected: false, tokenExpired: true });
