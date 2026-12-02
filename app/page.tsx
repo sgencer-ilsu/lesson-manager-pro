@@ -29,8 +29,8 @@ export default function Home() {
       <section className="text-center py-6 md:py-10">
         <h1 className="text-2xl md:text-3xl font-bold text-white">Özel derslerini tek yerden yönet</h1>
         <p className="text-sm md:text-base text-muted mt-3 max-w-xl mx-auto">
-          S.Gencer Ders Takip; özel ders veren öğretmenler için ders programı, öğrenci, gelir ve ödeme takibi
-          uygulamasıdır.
+          S.Gencer Ders Takip; özel ders programı, öğrenci, gelir ve ödeme takibi için geliştirilmiş kişisel bir
+          uygulamadır. Yalnızca sahibinin kullanımına açıktır; yeni kullanıcı kaydı alınmamaktadır.
         </p>
         <div className="mt-6 flex justify-center">
           <Link href="/login" className="btn-primary px-6 py-2.5">

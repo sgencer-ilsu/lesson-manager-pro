@@ -15,15 +15,18 @@ export default function TermsPage() {
 
       <Section title="1. Hizmet">
         <p>
-          <strong>S.Gencer Ders Takip</strong> (lesson-manager-pro.vercel.app), özel ders veren öğretmenlerin ders
-          programını, öğrencilerini, gelirini ve ödemelerini takip etmesi için sunulan bir web uygulamasıdır.
+          <strong>S.Gencer Ders Takip</strong> (lesson-manager-pro.vercel.app), özel ders programı, öğrenci,
+          gelir ve ödeme takibi için geliştirilmiş kişisel bir web uygulamasıdır.
           Uygulamayı kullanarak bu koşulları kabul etmiş olursun.
         </p>
       </Section>
 
       <Section title="2. Hesap">
         <ul>
-          <li>Uygulamayı kullanmak için e-posta ve şifreyle bir hesap oluşturman gerekir.</li>
+          <li>
+            Uygulama yalnızca sahibinin kişisel kullanımı içindir. Yeni kullanıcı kaydı kapalıdır; giriş yalnızca
+            mevcut hesapla e-posta ve şifre kullanılarak yapılabilir.
+          </li>
           <li>Hesap bilgilerinin gizliliğinden ve hesabınla yapılan işlemlerden sen sorumlusun.</li>
         </ul>
       </Section>

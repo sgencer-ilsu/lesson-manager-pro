@@ -19,8 +19,9 @@ export default function PrivacyPage() {
       <Section title="1. Kapsam">
         <p>
           Bu politika, <strong>S.Gencer Ders Takip</strong> web uygulamasının (lesson-manager-pro.vercel.app) hangi
-          verileri topladığını, bunları nasıl kullandığını ve nerede sakladığını açıklar. Uygulama, özel ders veren
-          öğretmenlerin ders programını, öğrencilerini ve ödemelerini takip etmesi için geliştirilmiştir.
+          verileri topladığını, bunları nasıl kullandığını ve nerede sakladığını açıklar. Uygulama, sahibinin özel ders
+          programını, öğrencilerini ve ödemelerini takip etmesi için geliştirilmiş kişisel bir uygulamadır; yeni
+          kullanıcı kaydı alınmaz ve yalnızca mevcut hesapla giriş yapılabilir.
         </p>
       </Section>
 
