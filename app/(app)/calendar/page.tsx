@@ -21,6 +21,7 @@ export default function CalendarPage() {
   const [viewStart, setViewStart] = useState(mondayOf(new Date()));
   const [showNew, setShowNew] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [lessonCount, setLessonCount] = useState<number | null>(null);
 
   useEffect(() => {
     const check = () => setIsMobile(window.innerWidth < 768);
@@ -83,6 +84,9 @@ export default function CalendarPage() {
         </button>
         <span className="flex-1 text-center text-sm font-semibold text-white">
           {formatTitle(viewStart, visibleDays)}
+          {lessonCount !== null && (
+            <span className="ml-1.5 font-normal text-muted">({lessonCount} ders)</span>
+          )}
         </span>
       </div>
 
@@ -92,6 +96,7 @@ export default function CalendarPage() {
           weekStart={viewStart}
           visibleDays={visibleDays}
           onChanged={() => {}}
+          onEventsLoaded={(evs) => setLessonCount(evs.length)}
         />
       </div>
 

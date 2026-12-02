@@ -77,11 +77,14 @@ export default function WeekCalendar({
   compact = false,
   visibleDays = 7,
   onChanged,
+  onEventsLoaded,
 }: {
   weekStart: Date;
   compact?: boolean;
   visibleDays?: number;
   onChanged?: () => void;
+  /** Görünen aralıktaki dersler her yüklendiğinde çağrılır (ör. haftalık ders sayısı için). */
+  onEventsLoaded?: (events: CalendarEvent[]) => void;
 }) {
   const sb = useMemo(() => createClient(), []);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -90,6 +93,9 @@ export default function WeekCalendar({
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragEventRef = useRef<CalendarEvent | null>(null);
   const [dragPreview, setDragPreview] = useState<{ dayIndex: number; minutes: number } | null>(null);
+  // Ref ile tutulur ki her render'da değişen callback, load'u yeniden tetiklemesin.
+  const onEventsLoadedRef = useRef(onEventsLoaded);
+  onEventsLoadedRef.current = onEventsLoaded;
 
   const hourPx = compact ? 40 : 60;
   const headerPx = 34;
@@ -99,6 +105,7 @@ export default function WeekCalendar({
     const end = addDays(weekStart, visibleDays - 1);
     const rows = await getWeekEvents(sb, toISODate(weekStart), toISODate(end));
     setEvents(rows);
+    onEventsLoadedRef.current?.(rows);
   }, [sb, weekStart, visibleDays]);
 
   useEffect(() => {
