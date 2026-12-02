@@ -312,6 +312,8 @@ export async function getDashboardTotals(sb: SupabaseClient, monthText: string) 
     earned: sum(earnedRows as any),
     paid: sum(paidRows as any),
     count: (lessonRows?.length || 0) + (futurePlanned?.length || 0),
+    // Bu ay şimdiye kadar yapılmış (lessons tablosuna geçmiş) ders sayısı
+    doneCount: lessonRows?.length || 0,
   };
 }
 

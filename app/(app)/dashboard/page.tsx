@@ -13,7 +13,7 @@ import { money, monthKey, TR_DAYS, TR_MONTHS } from "@/lib/utils";
 export default function DashboardPage() {
   const sb = createClient();
   const [now, setNow] = useState(new Date());
-  const [totals, setTotals] = useState({ planned: 0, earned: 0, paid: 0, count: 0 });
+  const [totals, setTotals] = useState({ planned: 0, earned: 0, paid: 0, count: 0, doneCount: 0 });
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -47,7 +47,7 @@ export default function DashboardPage() {
         <Card title="Tahmini Aylık Gelir" value={money(totals.planned)} subtitle="Bu ay planlanan" icon={<WalletIcon />} accent="#2563eb" />
         <Card title="Bugüne Kadar Hakediş" value={money(totals.earned)} subtitle="Zamanı gelen dersler" icon={<TrendingUpIcon />} accent="#22c55e" />
         <Card title="Tahsil Edilen" value={money(totals.paid)} subtitle="Ödenen" icon={<CheckCircleIcon />} accent="#f59e0b" />
-        <Card title="Planlanan Ders" value={String(totals.count)} subtitle="Bu ay" icon={<CalendarIcon />} accent="#9333ea" />
+        <Card title="Planlanan Ders" value={`${totals.doneCount}/${totals.count}`} subtitle="Bu ay · yapılan / planlanan" icon={<CalendarIcon />} accent="#9333ea" />
       </div>
 
       <MonthlyEarningsChart />
