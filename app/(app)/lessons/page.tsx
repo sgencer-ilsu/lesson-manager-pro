@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
+import { countLessons, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
 import { exportCSV, exportPDF } from "@/lib/export";
 import { exportStudentImage } from "@/lib/studentImage";
 import { TZ_OPTIONS } from "@/lib/timezones";
@@ -177,7 +177,7 @@ export default function LessonsPage() {
         <StatChip label="Planlanan" value={money(planned)} tone="amber" />
         <StatChip label="Ödendi" value={money(paid)} tone="emerald" />
         <StatChip label="Ödenmedi" value={money(unpaid)} tone="red" />
-        <StatChip label="Ders" value={String(rows.length)} />
+        <StatChip label="Ders" value={String(countLessons(rows))} />
       </div>
 
       <div className="card overflow-hidden">
@@ -200,7 +200,17 @@ export default function LessonsPage() {
               <tr key={`${r.row_type}-${r.row_id}`} className={r.row_type === "planned" ? "opacity-60" : ""}>
                 <td>{r.lesson_date}</td>
                 <td>{r.lesson_time}</td>
-                <td>{r.name}</td>
+                <td>
+                  {r.name}
+                  {r.group_id && (
+                    <span
+                      className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-purple-900/40 text-purple-300 whitespace-nowrap"
+                      title="Grup dersi"
+                    >
+                      Grup{r.group_with ? ` · ${r.group_with} ile` : ""}
+                    </span>
+                  )}
+                </td>
                 <td>{r.school}</td>
                 <td>{r.subject}</td>
                 <td>

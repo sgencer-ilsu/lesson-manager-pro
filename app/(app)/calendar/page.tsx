@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import WeekCalendar from "@/components/WeekCalendar";
 import LessonFormDialog from "@/components/LessonFormDialog";
 import { createClient } from "@/lib/supabase/client";
-import { planLesson } from "@/lib/data";
+import { planLessonOrGroup } from "@/lib/data";
 import { addDays, mondayOf, TR_MONTHS } from "@/lib/utils";
 
 function formatTitle(start: Date, days: number) {
@@ -43,7 +43,7 @@ export default function CalendarPage() {
   const step = visibleDays;
 
   async function handleNewSave(fields: any) {
-    await planLesson(sb, fields);
+    await planLessonOrGroup(sb, fields);
     setShowNew(false);
     setRefreshKey((k) => k + 1);
   }

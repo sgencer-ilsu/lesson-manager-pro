@@ -11,15 +11,19 @@ function statusText(r: LessonRow) {
 function paidText(r: LessonRow) {
   return r.paid ? "Ödendi" : "Ödenmedi";
 }
+function typeText(r: LessonRow) {
+  if (!r.group_id) return "Bireysel";
+  return r.group_with ? `Grup (${r.group_with} ile)` : "Grup";
+}
 
 // Not: bu CSV, öğretmenin kendi defteri içindir ve Durum/Ödeme ayrı
 // sütunlardır (ekrandaki tabloyla birebir). Veliye gidecek PDF raporunda
 // (exportPDF) bu sütunlar eskisi gibi hiç YER ALMAZ — bkz. aşağısı.
 export function exportCSV(rows: LessonRow[], filename = "ders_raporu.csv") {
-  const header = ["Tarih", "Saat", "Öğrenci", "Okul", "Ders", "Konu", "Tutar", "Durum", "Ödeme"];
+  const header = ["Tarih", "Saat", "Öğrenci", "Okul", "Ders", "Tür", "Konu", "Tutar", "Durum", "Ödeme"];
   const lines = [header.join(";")];
   for (const r of rows) {
-    const vals = [r.lesson_date, r.lesson_time, r.name, r.school, r.subject, r.topic, money(r.fee), statusText(r), paidText(r)];
+    const vals = [r.lesson_date, r.lesson_time, r.name, r.school, r.subject, typeText(r), r.topic, money(r.fee), statusText(r), paidText(r)];
     lines.push(vals.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";"));
   }
   const csv = "\uFEFF" + lines.join("\r\n");
@@ -93,7 +97,20 @@ export async function exportPDF(rows: LessonRow[], monthText: string, studentNam
   doc.text(title, pageWidth / 2, 34, { align: "center" });
 
   const headers = ["Tarih", "Saat", "Öğrenci", "Ders", "Konu", "Tutar"];
-  const body = rows.map((r) => [r.lesson_date, r.lesson_time, r.name, r.subject, r.topic, money(r.fee)]);
+  // Veli raporunda grup dersi, gruptaki öğrencilerin adlarıyla birlikte
+  // belirtilir: "Grup dersi (Kerem-Demir)". Tutar öğrenci başınadır.
+  const groupLabel = (r: LessonRow) => {
+    const names = [r.name, ...(r.group_with ? r.group_with.split(", ") : [])].filter(Boolean);
+    return names.length > 1 ? `Grup dersi (${names.join("-")})` : "Grup dersi";
+  };
+  const body = rows.map((r) => [
+    r.lesson_date,
+    r.lesson_time,
+    r.name,
+    r.subject,
+    r.group_id ? (r.topic ? `${groupLabel(r)} · ${r.topic}` : groupLabel(r)) : r.topic,
+    money(r.fee),
+  ]);
 
   const usableWidth = pageWidth - leftMargin - rightMargin;
   const colWidths = [24, 18, 38, 34, 0, 28]; // 0 = kalanı Konu'ya ver

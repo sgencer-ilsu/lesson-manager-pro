@@ -189,6 +189,7 @@ export async function materializeDue(sb: SupabaseClient) {
           paid: r.paid || false, // peşin ödenmişse bu bilgi gerçekleşen derse de taşınır
           notes: r.note || "",
           planned_id: r.id,
+          group_id: (r as any).group_id ?? null,
         })
         .select()
         .single();
@@ -277,6 +278,7 @@ export async function ensureRecurringInstances(sb: SupabaseClient, untilDays = 9
             recurrence_end: m.recurrence_end,
             parent_plan_id: m.id,
             status: "planned",
+            group_id: m.group_id ?? null,
           }).select().maybeSingle();
         }
       }
@@ -286,6 +288,25 @@ export async function ensureRecurringInstances(sb: SupabaseClient, untilDays = 9
 }
 
 // ============ DASHBOARD ============
+
+/** Ders sayısı: grup dersinin her öğrenci kaydı ayrı satırdır ama tek ders
+ *  sayılır (aynı group_id + tarih + saat). */
+export function countLessons(rows: { group_id?: string | null; lesson_date?: string; lesson_time?: string }[]): number {
+  let n = 0;
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (!r.group_id) {
+      n++;
+      continue;
+    }
+    const key = `${r.group_id}|${r.lesson_date}|${r.lesson_time}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      n++;
+    }
+  }
+  return n;
+}
 
 export async function getDashboardTotals(sb: SupabaseClient, monthText: string) {
   const today = toISODate(new Date());
@@ -297,9 +318,9 @@ export async function getDashboardTotals(sb: SupabaseClient, monthText: string) 
     { data: earnedRows, error: e4 },
   ] = await Promise.all([
     // Tüm gerçekleşmiş dersler (lessons tablosu)
-    sb.from("lessons").select("fee").gte("lesson_date", start).lt("lesson_date", end),
+    sb.from("lessons").select("fee,group_id,lesson_date,lesson_time").gte("lesson_date", start).lt("lesson_date", end),
     // Henüz yapılmamış planlı dersler (planned tablosu, status=planned, materialized yok)
-    sb.from("planned").select("fee").gte("lesson_date", start).lt("lesson_date", end).eq("status", "planned").is("materialized_lesson_id", null),
+    sb.from("planned").select("fee,group_id,lesson_date,lesson_time").gte("lesson_date", start).lt("lesson_date", end).eq("status", "planned").is("materialized_lesson_id", null),
     // Ödenen dersler
     sb.from("lessons").select("fee").gte("lesson_date", start).lt("lesson_date", end).eq("paid", true),
     // Bugüne kadar yapılan dersler
@@ -311,9 +332,11 @@ export async function getDashboardTotals(sb: SupabaseClient, monthText: string) 
     planned: sum(lessonRows as any) + sum(futurePlanned as any),
     earned: sum(earnedRows as any),
     paid: sum(paidRows as any),
-    count: (lessonRows?.length || 0) + (futurePlanned?.length || 0),
+    // Grup dersleri (aynı group_id + tarih + saat) tek ders sayılır; gelir
+    // ise her öğrencinin kendi ücretiyle ayrı ayrı toplanır.
+    count: countLessons([...(lessonRows || []), ...(futurePlanned || [])] as any),
     // Bu ay şimdiye kadar yapılmış (lessons tablosuna geçmiş) ders sayısı
-    doneCount: lessonRows?.length || 0,
+    doneCount: countLessons((lessonRows || []) as any),
   };
 }
 
@@ -515,6 +538,7 @@ export async function getWeekEvents(sb: SupabaseClient, weekStartISO: string, we
       status: p.status,
       recurring: p.recurring,
       parent_plan_id: p.parent_plan_id,
+      group_id: (p as any).group_id ?? null,
       student_name: s?.name || "",
       subject: s?.subject || "",
       school: s?.school || "",
@@ -536,6 +560,7 @@ export async function getWeekEvents(sb: SupabaseClient, weekStartISO: string, we
       status: "done",
       recurring: false,
       parent_plan_id: null,
+      group_id: (l as any).group_id ?? null,
       student_name: s?.name || "",
       subject: s?.subject || "",
       school: s?.school || "",
@@ -555,7 +580,45 @@ export async function getWeekEvents(sb: SupabaseClient, weekStartISO: string, we
       deduped.push(ev);
     }
   }
-  return deduped;
+  return mergeGroupEvents(deduped);
+}
+
+/** Grup dersinin öğrenci kayıtlarını takvimde tek bir karta birleştirir:
+ *  "Kerem-Demir" gibi. Kartın arkasındaki gerçek kayıtlar group_members'ta
+ *  durur; taşıma/düzenleme/silme hepsine ayrı ayrı uygulanır. */
+export function mergeGroupEvents(events: CalendarEvent[]): CalendarEvent[] {
+  const groups = new Map<string, CalendarEvent[]>();
+  for (const ev of events) {
+    if (!ev.group_id) continue;
+    const key = `${ev.group_id}|${ev.lesson_date}|${ev.lesson_time}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(ev);
+  }
+  const out: CalendarEvent[] = [];
+  const emitted = new Set<string>();
+  for (const ev of events) {
+    if (!ev.group_id) {
+      out.push(ev);
+      continue;
+    }
+    const key = `${ev.group_id}|${ev.lesson_date}|${ev.lesson_time}`;
+    if (emitted.has(key)) continue;
+    emitted.add(key);
+    // Oluşturulma sırasına göre (ilk seçilen öğrenci önce)
+    const members = groups.get(key)!.slice().sort((a, b) => a.row_id - b.row_id);
+    if (members.length === 1) {
+      out.push(members[0]);
+      continue;
+    }
+    const first = members[0];
+    out.push({
+      ...first,
+      student_name: members.map((m) => m.student_name).join("-"),
+      subject: Array.from(new Set(members.map((m) => m.subject).filter(Boolean))).join(" / "),
+      group_members: members,
+    });
+  }
+  return out;
 }
 
 /** Takvimden / dialogdan yeni ders planlama. Geçmiş bir zaman seçilirse direkt yapılan ders olarak kaydedilir. */
@@ -569,8 +632,10 @@ export async function planLesson(
     note: string;
     recurring: boolean;
     recurrenceEnd: string | null;
+    groupId?: string | null;
   }
 ) {
+  const groupId = params.groupId ?? null;
   const selectedDt = new Date(`${params.date}T${params.time}:00`);
   const weekday = (new Date(`${params.date}T00:00:00`).getDay() + 6) % 7;
 
@@ -586,6 +651,7 @@ export async function planLesson(
         fee: params.fee,
         paid: false,
         notes: "",
+        group_id: groupId,
       })
       .select()
       .single();
@@ -604,6 +670,7 @@ export async function planLesson(
         recurrence_end: null,
         materialized_lesson_id: lesson.id,
         status: "done",
+        group_id: groupId,
       })
       .select()
       .single();
@@ -622,6 +689,7 @@ export async function planLesson(
       weekday,
       recurrence_end: params.recurring ? params.recurrenceEnd : null,
       status: "planned",
+      group_id: groupId,
     });
     if (error) throw error;
 
@@ -633,6 +701,32 @@ export async function planLesson(
       await ensureRecurringInstances(sb);
     }
   }
+}
+
+/** Ders ekleme formundan gelen kaydı oluşturur. İkinci öğrenci seçildiyse
+ *  (grup dersi) iki öğrenci için aynı tarih/saatte, ortak group_id ile
+ *  ayrı kayıtlar açılır; her öğrenci kendi ücretini (öğrenci başına) öder. */
+export async function planLessonOrGroup(
+  sb: SupabaseClient,
+  fields: {
+    studentId: number;
+    studentId2?: number | null;
+    date: string;
+    time: string;
+    fee: number;
+    note: string;
+    recurring: boolean;
+    recurrenceEnd: string | null;
+  }
+) {
+  const { studentId2, ...base } = fields;
+  if (!studentId2 || studentId2 === fields.studentId) {
+    await planLesson(sb, base);
+    return;
+  }
+  const groupId = crypto.randomUUID();
+  await planLesson(sb, { ...base, groupId });
+  await planLesson(sb, { ...base, studentId: studentId2, groupId });
 }
 
 export type RecurringScope = "one" | "future";
@@ -728,6 +822,7 @@ async function detachSingleFromMaster(
     weekday: null,
     recurrence_end: null,
     status: "planned",
+    group_id: ev.group_id ?? null,
   });
 
   const { data: nextChild } = await sb
@@ -944,6 +1039,10 @@ export type LessonRow = {
   name: string;
   school: string;
   subject: string;
+  /** Grup dersi kimliği (tekil derslerde null). */
+  group_id: string | null;
+  /** Grup dersinde aynı derse katılan diğer öğrenci(ler)in adı. */
+  group_with: string | null;
 };
 
 /** "Durum" (yapıldı/planlandı) ile "Ödeme" (ödendi/ödenmedi) birbirinden
@@ -962,7 +1061,7 @@ export async function getLessonRows(
   if (statusFilter !== "Planlandı") {
     let q = sb
       .from("lessons")
-      .select("id,lesson_date,lesson_time,topic,fee,paid,students(name,school,subject)")
+      .select("id,lesson_date,lesson_time,topic,fee,paid,group_id,students(name,school,subject)")
       .gte("lesson_date", start)
       .lt("lesson_date", end);
     if (studentId) q = q.eq("student_id", studentId);
@@ -972,14 +1071,14 @@ export async function getLessonRows(
     if (error) throw error;
     for (const r of data || []) {
       const s: any = (r as any).students;
-      rows.push({ row_type: "lesson", row_id: r.id, lesson_date: r.lesson_date, lesson_time: r.lesson_time, topic: r.topic || "", fee: r.fee, paid: r.paid, name: s?.name || "", school: s?.school || "", subject: s?.subject || "" });
+      rows.push({ row_type: "lesson", row_id: r.id, lesson_date: r.lesson_date, lesson_time: r.lesson_time, topic: r.topic || "", fee: r.fee, paid: r.paid, name: s?.name || "", school: s?.school || "", subject: s?.subject || "", group_id: (r as any).group_id ?? null, group_with: null });
     }
   }
 
   if (statusFilter !== "Yapıldı") {
     let q = sb
       .from("planned")
-      .select("id,lesson_date,lesson_time,fee,note,paid,students(name,school,subject)")
+      .select("id,lesson_date,lesson_time,fee,note,paid,group_id,students(name,school,subject)")
       .gte("lesson_date", start)
       .lt("lesson_date", end)
       .is("materialized_lesson_id", null)
@@ -991,12 +1090,37 @@ export async function getLessonRows(
     if (error) throw error;
     for (const r of data || []) {
       const s: any = (r as any).students;
-      rows.push({ row_type: "planned", row_id: r.id, lesson_date: r.lesson_date, lesson_time: r.lesson_time, topic: (r as any).note || "", fee: r.fee, paid: (r as any).paid || false, name: s?.name || "", school: s?.school || "", subject: s?.subject || "" });
+      rows.push({ row_type: "planned", row_id: r.id, lesson_date: r.lesson_date, lesson_time: r.lesson_time, topic: (r as any).note || "", fee: r.fee, paid: (r as any).paid || false, name: s?.name || "", school: s?.school || "", subject: s?.subject || "", group_id: (r as any).group_id ?? null, group_with: null });
     }
   }
 
+  await fillGroupPartners(sb, rows);
+
   rows.sort((a, b) => (a.lesson_date + a.lesson_time + a.row_type).localeCompare(b.lesson_date + b.lesson_time + b.row_type));
   return rows;
+}
+
+/** Grup dersi satırlarına, aynı derse katılan diğer öğrencilerin adını
+ *  ekler ("Demir ile"). Öğrenci filtresi açıkken partner satırları listede
+ *  olmadığı için adlar ayrı bir sorguyla bulunur. */
+async function fillGroupPartners(sb: SupabaseClient, rows: LessonRow[]) {
+  const ids = Array.from(new Set(rows.map((r) => r.group_id).filter(Boolean))) as string[];
+  if (ids.length === 0) return;
+  const [{ data: pl }, { data: ls }] = await Promise.all([
+    sb.from("planned").select("group_id,lesson_date,lesson_time,students(name)").in("group_id", ids).neq("status", "skipped"),
+    sb.from("lessons").select("group_id,lesson_date,lesson_time,students(name)").in("group_id", ids),
+  ]);
+  const names = new Map<string, Set<string>>();
+  for (const x of [...(pl || []), ...(ls || [])] as any[]) {
+    const key = `${x.group_id}|${x.lesson_date}|${x.lesson_time}`;
+    if (!names.has(key)) names.set(key, new Set());
+    if (x.students?.name) names.get(key)!.add(x.students.name);
+  }
+  for (const r of rows) {
+    if (!r.group_id) continue;
+    const others = Array.from(names.get(`${r.group_id}|${r.lesson_date}|${r.lesson_time}`) || []).filter((n) => n !== r.name);
+    r.group_with = others.length ? others.join(", ") : null;
+  }
 }
 
 export async function updateLessonTopic(sb: SupabaseClient, lessonId: number, topic: string) {

@@ -47,7 +47,7 @@ export async function POST(request: Request) {
 
   const { data: plannedRows, error } = await supabase
     .from("planned")
-    .select("id, lesson_date, lesson_time, note, google_event_id, students(name, subject)")
+    .select("id, lesson_date, lesson_time, note, google_event_id, group_id, students(name, subject)")
     .gte("lesson_date", startISO)
     .lte("lesson_date", endISO)
     // "skipped" (status) satırlar görünmez bir "iz" kaydıdır (bir dersin
@@ -94,11 +94,43 @@ export async function POST(request: Request) {
     // Liste alma başarısız olsa bile aşağıdaki oluşturma/güncelleme adımına devam ederiz.
   }
 
+  // Grup dersi: aynı group_id + tarih + saatteki öğrenci kayıtları Google'da
+  // TEK etkinlik olur ("Kerem-Demir — Grup"). Etkinliği en küçük id'li kayıt
+  // taşır; diğer kayıtlar için etkinlik oluşturulmaz.
+  const groupMembers = new Map<string, any[]>();
+  for (const row of (plannedRows || []) as any[]) {
+    if (!row.group_id) continue;
+    const key = `${row.group_id}|${row.lesson_date}|${row.lesson_time}`;
+    if (!groupMembers.has(key)) groupMembers.set(key, []);
+    groupMembers.get(key)!.push(row);
+  }
+  for (const list of Array.from(groupMembers.values())) list.sort((a, b) => a.id - b.id);
+
   let synced = 0;
   for (const row of plannedRows || []) {
     const student: any = (row as any).students;
-    const studentName = student?.name || "Öğrenci";
-    const subject = student?.subject || "";
+    let studentName = student?.name || "Öğrenci";
+    let subject = student?.subject || "";
+
+    const members = (row as any).group_id
+      ? groupMembers.get(`${(row as any).group_id}|${row.lesson_date}|${row.lesson_time}`) || []
+      : [];
+    if (members.length > 1) {
+      if (members[0].id !== row.id) {
+        // Grubun etkinliği başka bir kayıtta; bu kayda ait eski bir etkinlik
+        // kalmışsa sil ki Google'da aynı ders iki kez görünmesin.
+        if (row.google_event_id && row.google_event_id !== "syncing") {
+          try {
+            await calendar.events.delete({ calendarId: "primary", eventId: row.google_event_id });
+          } catch {}
+          await supabase.from("planned").update({ google_event_id: null }).eq("id", row.id);
+        }
+        continue;
+      }
+      studentName = members.map((m: any) => m.students?.name || "Öğrenci").join("-");
+      const subjects = Array.from(new Set(members.map((m: any) => m.students?.subject).filter(Boolean)));
+      subject = subjects.length ? `Grup · ${subjects.join(" / ")}` : "Grup";
+    }
     const endMinutesTotal = timeToMinutes(row.lesson_time) + DURATION_MIN;
     const endTime = minutesToTime(endMinutesTotal % (24 * 60));
 

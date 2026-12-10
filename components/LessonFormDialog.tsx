@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Student, CalendarEvent } from "@/lib/types";
 import { getActiveStudents, getEffectiveFee } from "@/lib/data";
-import { addDays, toISODate } from "@/lib/utils";
+import { addDays, GROUP_FEE, toISODate } from "@/lib/utils";
 
 type NewMode = { mode: "new"; date: Date; time: string | null };
 type EditMode = { mode: "edit"; event: CalendarEvent };
@@ -17,19 +17,34 @@ export default function LessonFormDialog({
 }: {
   target: NewMode | EditMode;
   onClose: () => void;
-  onSave: (fields: { studentId: number; date: string; time: string; fee: number; note: string; recurring: boolean; recurrenceEnd: string | null }) => void;
+  onSave: (fields: {
+    studentId: number;
+    /** Grup dersinde ikinci öğrenci (yeni ders eklerken). */
+    studentId2: number | null;
+    date: string;
+    time: string;
+    /** Grup dersinde öğrenci başına ücret. */
+    fee: number;
+    note: string;
+    recurring: boolean;
+    recurrenceEnd: string | null;
+  }) => void;
   onDelete?: () => void;
 }) {
   const sb = createClient();
   const [students, setStudents] = useState<Student[]>([]);
   const isEdit = target.mode === "edit";
+  // Düzenlenen ders bir grup dersi mi? (takvimde tek kartta birleşmiş)
+  const editMembers = isEdit ? (target as EditMode).event.group_members : undefined;
+  const isGroupEdit = !!editMembers && editMembers.length > 1;
 
   const initial = isEdit
     ? {
         studentId: (target as EditMode).event.student_id,
         date: (target as EditMode).event.lesson_date,
         time: (target as EditMode).event.lesson_time,
-        fee: (target as EditMode).event.fee,
+        // Grup dersinde kartın ücreti ilk öğrencinin (öğrenci başına) ücretidir.
+        fee: isGroupEdit ? editMembers![0].fee : (target as EditMode).event.fee,
         note: (target as EditMode).event.topic,
       }
     : {
@@ -47,6 +62,8 @@ export default function LessonFormDialog({
   const [note, setNote] = useState(initial.note);
   const [recurring, setRecurring] = useState(false);
   const [recurrenceEnd, setRecurrenceEnd] = useState(toISODate(addDays(new Date(), 182)));
+  const [isGroup, setIsGroup] = useState(false);
+  const [studentId2, setStudentId2] = useState(0);
 
   useEffect(() => {
     getActiveStudents(sb).then(async (rows) => {
@@ -65,14 +82,32 @@ export default function LessonFormDialog({
 
   async function handleStudentChange(id: number) {
     setStudentId(id);
+    if (isGroup) return; // grup dersinde ücret öğrenci başına sabit kalır
     const f = await getEffectiveFee(sb, id, date.slice(0, 7));
     setFee(String(f || ""));
   }
 
+  async function handleGroupToggle(on: boolean) {
+    setIsGroup(on);
+    if (on) {
+      setFee(String(GROUP_FEE));
+      if (!studentId2) {
+        const other = students.find((s) => s.id !== studentId);
+        if (other) setStudentId2(other.id);
+      }
+    } else if (studentId) {
+      const f = await getEffectiveFee(sb, studentId, date.slice(0, 7));
+      setFee(String(f || ""));
+    }
+  }
+
+  const groupInvalid = isGroup && (!studentId2 || studentId2 === studentId);
+
   function submit() {
-    if (!studentId) return;
+    if (!studentId || groupInvalid) return;
     onSave({
       studentId,
+      studentId2: isGroup ? studentId2 : null,
       date,
       time,
       fee: parseFloat(fee || "0") || 0,
@@ -88,19 +123,51 @@ export default function LessonFormDialog({
         <h3 className="text-white font-bold mb-4">{isEdit ? "Dersi Düzenle" : "Yeni Ders"}</h3>
 
         <div className="space-y-3">
-          <div>
-            <label className="block text-xs text-muted mb-1">Öğrenci</label>
-            <select className="input" value={studentId} onChange={(e) => handleStudentChange(Number(e.target.value))}>
-              <option value={0} disabled>
-                Öğrenci seçin
-              </option>
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
+          {isGroupEdit ? (
+            <div>
+              <label className="block text-xs text-muted mb-1">Grup dersi</label>
+              <div className="input opacity-80">{(target as EditMode).event.student_name}</div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs text-muted mb-1">{isGroup ? "1. Öğrenci" : "Öğrenci"}</label>
+              <select className="input" value={studentId} onChange={(e) => handleStudentChange(Number(e.target.value))}>
+                <option value={0} disabled>
+                  Öğrenci seçin
                 </option>
-              ))}
-            </select>
-          </div>
+                {students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {!isEdit && (
+            <label className="flex items-center gap-2 text-sm text-muted">
+              <input type="checkbox" checked={isGroup} onChange={(e) => handleGroupToggle(e.target.checked)} />
+              Grup dersi (2 öğrenci)
+            </label>
+          )}
+          {!isEdit && isGroup && (
+            <div>
+              <label className="block text-xs text-muted mb-1">2. Öğrenci</label>
+              <select className="input" value={studentId2} onChange={(e) => setStudentId2(Number(e.target.value))}>
+                <option value={0} disabled>
+                  Öğrenci seçin
+                </option>
+                {students
+                  .filter((s) => s.id !== studentId)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+              {groupInvalid && <p className="text-xs text-red-400 mt-1">İki farklı öğrenci seçmelisin.</p>}
+            </div>
+          )}
           <div className="flex gap-3">
             <div className="flex-1">
               <label className="block text-xs text-muted mb-1">Tarih</label>
@@ -112,7 +179,7 @@ export default function LessonFormDialog({
             </div>
           </div>
           <div>
-            <label className="block text-xs text-muted mb-1">Tutar</label>
+            <label className="block text-xs text-muted mb-1">{isGroup || isGroupEdit ? "Tutar (öğrenci başına)" : "Tutar"}</label>
             <input className="input" placeholder="Öğrenciden otomatik gelir" value={fee} onChange={(e) => setFee(e.target.value)} />
           </div>
           <div>
@@ -137,7 +204,7 @@ export default function LessonFormDialog({
         </div>
 
         <div className="flex gap-2 mt-6">
-          <button className="btn-primary flex-1" onClick={submit} disabled={!studentId}>
+          <button className="btn-primary flex-1" onClick={submit} disabled={!studentId || groupInvalid}>
             Kaydet
           </button>
           {isEdit && onDelete && (

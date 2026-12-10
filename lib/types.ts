@@ -29,6 +29,8 @@ export type Planned = {
   materialized_lesson_id: number | null;
   status: "planned" | "done";
   paid: boolean;
+  /** Grup dersi: aynı tarih/saatteki her öğrencinin kaydı bu ortak kimliği taşır. */
+  group_id: string | null;
 };
 
 export type Lesson = {
@@ -43,6 +45,7 @@ export type Lesson = {
   paid: boolean;
   notes: string;
   planned_id: number | null;
+  group_id: string | null;
 };
 
 // Bir haftalık takvimde gösterilen birleşik olay tipi (planned + lesson).
@@ -63,4 +66,9 @@ export type CalendarEvent = {
   subject: string;
   school: string;
   color: string;
+  /** Grup dersi kimliği (tekil derslerde null). */
+  group_id: string | null;
+  /** Grup dersinde takvimde tek kart gösterilir; bu kartın arkasındaki her
+   *  öğrencinin kendi kaydı burada durur (taşı/düzenle/sil hepsine uygulanır). */
+  group_members?: CalendarEvent[];
 };

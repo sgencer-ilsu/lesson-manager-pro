@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { CalendarEvent } from "@/lib/types";
-import { getWeekEvents, planLesson, saveEvent, deleteEvent, moveCalendarItem, type RecurringScope } from "@/lib/data";
+import { getWeekEvents, planLessonOrGroup, saveEvent, deleteEvent, moveCalendarItem, type RecurringScope } from "@/lib/data";
 import { addDays, addMinutesToTime, DURATION_MIN, timeToMinutes, minutesToTime, toISODate } from "@/lib/utils";
 import { emitLessonsChanged } from "@/lib/events";
 import LessonFormDialog from "./LessonFormDialog";
@@ -125,7 +125,7 @@ export default function WeekCalendar({
   }
 
   async function handleNewSave(fields: any) {
-    await planLesson(sb, fields);
+    await planLessonOrGroup(sb, fields);
     setDialog({ kind: "none" });
     refresh();
   }
@@ -138,8 +138,19 @@ export default function WeekCalendar({
     }
   }
 
+  /** Grup dersi kartı birden fazla öğrenci kaydını temsil eder; işlem
+   *  her birine ayrı ayrı uygulanır. Tekil derste sadece kendisi. */
+  function membersOf(event: CalendarEvent): CalendarEvent[] {
+    return event.group_members && event.group_members.length > 1 ? event.group_members : [event];
+  }
+
   async function doSave(event: CalendarEvent, fields: any, scope: RecurringScope) {
-    await saveEvent(sb, event, { studentId: fields.studentId, date: fields.date, time: fields.time, fee: fields.fee, topic: fields.note }, scope);
+    const members = membersOf(event);
+    for (const m of members) {
+      // Grup dersinde öğrenciler değişmez; her kayıt kendi öğrencisinde kalır.
+      const studentId = members.length > 1 ? m.student_id : fields.studentId;
+      await saveEvent(sb, m, { studentId, date: fields.date, time: fields.time, fee: fields.fee, topic: fields.note }, scope);
+    }
     setDialog({ kind: "none" });
     setPending(null);
     refresh();
@@ -154,14 +165,14 @@ export default function WeekCalendar({
   }
 
   async function doDelete(event: CalendarEvent, scope: RecurringScope) {
-    await deleteEvent(sb, event, scope);
+    for (const m of membersOf(event)) await deleteEvent(sb, m, scope);
     setDialog({ kind: "none" });
     setPending(null);
     refresh();
   }
 
   async function doMove(event: CalendarEvent, date: string, time: string, scope: RecurringScope) {
-    await moveCalendarItem(sb, event, date, time, scope);
+    for (const m of membersOf(event)) await moveCalendarItem(sb, m, date, time, scope);
     setPending(null);
     refresh();
   }

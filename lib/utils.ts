@@ -1,6 +1,8 @@
 export const APP_NAME = "S.GENCER DERS TAKİP";
 export const APP_VERSION = "Web 1.0";
 export const DURATION_MIN = 90;
+/** Grup dersinde öğrenci başına varsayılan ücret (TL). */
+export const GROUP_FEE = 3500;
 export const COLORS = [
   "#7c3aed", "#2563eb", "#059669", "#ea580c",
   "#dc2626", "#0891b2", "#a21caf", "#ca8a04",
