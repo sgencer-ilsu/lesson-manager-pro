@@ -254,17 +254,23 @@ export async function ensureRecurringInstances(sb: SupabaseClient, untilDays = 9
     let d = start > masterDate ? start : masterDate;
     while (((d.getDay() + 6) % 7) !== weekday) d = addDays(d, 1);
     const finalEnd = recEnd < end ? recEnd : end;
+    if (d > finalEnd) continue;
+    // Bu serinin aralıktaki mevcut tekrarlarını TEK sorguda al (eskiden her
+    // hafta için ayrı sorgu atılıyordu; kaydetme çok yavaşlıyordu).
+    const { data: existingRows } = await sb
+      .from("planned")
+      .select("lesson_date")
+      .eq("parent_plan_id", m.id)
+      .gte("lesson_date", toISODate(d))
+      .lte("lesson_date", toISODate(finalEnd));
+    const existingDates = new Set((existingRows || []).map((x: any) => x.lesson_date));
     while (d <= finalEnd) {
       const dISO = toISODate(d);
       if (dISO !== m.lesson_date) {
-        const { data: exists } = await sb
-          .from("planned")
-          .select("id")
-          .eq("parent_plan_id", m.id)
-          .eq("lesson_date", dISO)
-          .maybeSingle();
-        if (!exists) {
-          const instanceFee = await getEffectiveFee(sb, m.student_id, dISO.slice(0, 7));
+        if (!existingDates.has(dISO)) {
+          // Grup dersinde ücret öğrenci başına sabittir (ör. 3.500 TL), öğrencinin
+          // bireysel aylık ücreti kullanılmaz.
+          const instanceFee = m.group_id ? m.fee : await getEffectiveFee(sb, m.student_id, dISO.slice(0, 7));
           // Eş zamanlı çağrılarda aynı satırın iki kez eklenmesini önlemek için
           // çakışma olunca yoksay (onConflict do nothing)
           await sb.from("planned").insert({
@@ -633,6 +639,8 @@ export async function planLesson(
     recurring: boolean;
     recurrenceEnd: string | null;
     groupId?: string | null;
+    /** true ise tekrarlı derslerin üretimi burada çalıştırılmaz (çağıran yapar). */
+    skipEnsure?: boolean;
   }
 ) {
   const groupId = params.groupId ?? null;
@@ -697,10 +705,26 @@ export async function planLesson(
     // işinin (Sidebar, 60sn'de bir) çalışmasını beklemeden HEMEN oluştur.
     // Aksi halde kullanıcı kaydettikten sonra takvimde ileri haftalara
     // baktığında dersler henüz üretilmediği için boş görünüyordu.
-    if (params.recurring) {
+    if (params.recurring && !params.skipEnsure) {
       await ensureRecurringInstances(sb);
     }
   }
+}
+
+/** Grup kimliği (uuid). crypto.randomUUID bazı eski tarayıcılarda yok. */
+function newGroupId(): string {
+  const c: any = typeof crypto !== "undefined" ? crypto : null;
+  if (c?.randomUUID) return c.randomUUID();
+  const b: number[] = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
+  if (c?.getRandomValues) {
+    const arr = new Uint8Array(16);
+    c.getRandomValues(arr);
+    for (let i = 0; i < 16; i++) b[i] = arr[i];
+  }
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = b.map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 /** Ders ekleme formundan gelen kaydı oluşturur. İkinci öğrenci seçildiyse
@@ -724,9 +748,12 @@ export async function planLessonOrGroup(
     await planLesson(sb, base);
     return;
   }
-  const groupId = crypto.randomUUID();
-  await planLesson(sb, { ...base, groupId });
-  await planLesson(sb, { ...base, studentId: studentId2, groupId });
+  const groupId = newGroupId();
+  // İki öğrencinin kaydını aç, tekrarlı derslerin üretimini sonda BİR kez çalıştır
+  // (her öğrenci için ayrı çalıştırmak kaydetmeyi gereksiz yere yavaşlatıyordu).
+  await planLesson(sb, { ...base, groupId, skipEnsure: true });
+  await planLesson(sb, { ...base, studentId: studentId2, groupId, skipEnsure: true });
+  if (base.recurring) await ensureRecurringInstances(sb);
 }
 
 export type RecurringScope = "one" | "future";

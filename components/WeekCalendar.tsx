@@ -124,6 +124,13 @@ export default function WeekCalendar({
     emitLessonsChanged();
   }
 
+  // İşlem hata verirse sessizce takılmak yerine nedeni göster.
+  function showError(err: any) {
+    setPending(null);
+    alert("İşlem tamamlanamadı: " + (err?.message || err?.details || String(err)));
+    refresh();
+  }
+
   async function handleNewSave(fields: any) {
     await planLessonOrGroup(sb, fields);
     setDialog({ kind: "none" });
@@ -134,7 +141,7 @@ export default function WeekCalendar({
     if (event.recurring || event.parent_plan_id) {
       setPending({ type: "save", event, fields });
     } else {
-      doSave(event, fields, "one");
+      return doSave(event, fields, "one");
     }
   }
 
@@ -160,7 +167,7 @@ export default function WeekCalendar({
     if (event.recurring || event.parent_plan_id) {
       setPending({ type: "delete", event });
     } else {
-      doDelete(event, "one");
+      doDelete(event, "one").catch(showError);
     }
   }
 
@@ -183,16 +190,20 @@ export default function WeekCalendar({
       setPending(null);
       return;
     }
-    if (pending.type === "save") doSave(pending.event, pending.fields, scope);
-    if (pending.type === "delete") doDelete(pending.event, scope);
-    if (pending.type === "move") doMove(pending.event, pending.date, pending.time, scope);
+    const run =
+      pending.type === "save"
+        ? doSave(pending.event, pending.fields, scope)
+        : pending.type === "delete"
+        ? doDelete(pending.event, scope)
+        : doMove(pending.event, pending.date, pending.time, scope);
+    run.catch(showError);
   }
 
   function requestMove(event: CalendarEvent, date: string, time: string) {
     if (event.recurring || event.parent_plan_id) {
       setPending({ type: "move", event, date, time });
     } else {
-      doMove(event, date, time, "one");
+      doMove(event, date, time, "one").catch(showError);
     }
   }
 

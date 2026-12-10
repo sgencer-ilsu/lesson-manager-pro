@@ -28,7 +28,7 @@ export default function LessonFormDialog({
     note: string;
     recurring: boolean;
     recurrenceEnd: string | null;
-  }) => void;
+  }) => void | Promise<void>;
   onDelete?: () => void;
 }) {
   const sb = createClient();
@@ -64,6 +64,8 @@ export default function LessonFormDialog({
   const [recurrenceEnd, setRecurrenceEnd] = useState(toISODate(addDays(new Date(), 182)));
   const [isGroup, setIsGroup] = useState(false);
   const [studentId2, setStudentId2] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     getActiveStudents(sb).then(async (rows) => {
@@ -103,18 +105,27 @@ export default function LessonFormDialog({
 
   const groupInvalid = isGroup && (!studentId2 || studentId2 === studentId);
 
-  function submit() {
-    if (!studentId || groupInvalid) return;
-    onSave({
-      studentId,
-      studentId2: isGroup ? studentId2 : null,
-      date,
-      time,
-      fee: parseFloat(fee || "0") || 0,
-      note,
-      recurring,
-      recurrenceEnd: recurring ? recurrenceEnd : null,
-    });
+  async function submit() {
+    if (!studentId || groupInvalid || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave({
+        studentId,
+        studentId2: isGroup ? studentId2 : null,
+        date,
+        time,
+        fee: parseFloat(fee || "0") || 0,
+        note,
+        recurring,
+        recurrenceEnd: recurring ? recurrenceEnd : null,
+      });
+    } catch (err: any) {
+      // Hata olursa form açık kalır ve nedeni gösterilir (eskiden sessizce takılıyordu).
+      setSaveError(err?.message || err?.details || String(err) || "Bilinmeyen hata");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -203,9 +214,13 @@ export default function LessonFormDialog({
           )}
         </div>
 
+        {saveError && (
+          <p className="text-sm text-red-400 mt-4 break-words">Kaydedilemedi: {saveError}</p>
+        )}
+
         <div className="flex gap-2 mt-6">
-          <button className="btn-primary flex-1" onClick={submit} disabled={!studentId || groupInvalid}>
-            Kaydet
+          <button className="btn-primary flex-1" onClick={submit} disabled={!studentId || groupInvalid || saving}>
+            {saving ? "Kaydediliyor…" : "Kaydet"}
           </button>
           {isEdit && onDelete && (
             <button className="btn-danger" onClick={onDelete}>
