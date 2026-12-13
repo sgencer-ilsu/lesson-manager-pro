@@ -7,13 +7,14 @@ import { WalletIcon, TrendingUpIcon, CheckCircleIcon, CalendarIcon } from "@/com
 import MonthlyEarningsChart from "@/components/MonthlyEarningsChart";
 import UnpaidLessonsPanel from "@/components/UnpaidLessonsPanel";
 import StudentEarningsRankingPanel from "@/components/StudentEarningsRankingPanel";
-import { getDashboardTotals } from "@/lib/data";
+import { getDashboardTotals, getMonthlyEarnings, type MonthlyEarning } from "@/lib/data";
 import { money, monthKey, TR_DAYS, TR_MONTHS } from "@/lib/utils";
 
 export default function DashboardPage() {
   const sb = createClient();
   const [now, setNow] = useState(new Date());
   const [totals, setTotals] = useState({ planned: 0, earned: 0, paid: 0, count: 0, doneCount: 0 });
+  const [earnings, setEarnings] = useState<MonthlyEarning[] | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -21,8 +22,11 @@ export default function DashboardPage() {
   }, []);
 
   const load = useCallback(async () => {
-    const tot = await getDashboardTotals(sb, monthKey());
+    // Kart ve grafik AYNI anda, aynı tanımla yüklenir ve birlikte güncellenir
+    // (eskiden grafik sadece sayfa açılışında yükleniyordu, kart dakikada bir).
+    const [tot, months] = await Promise.all([getDashboardTotals(sb, monthKey()), getMonthlyEarnings(sb)]);
     setTotals(tot);
+    setEarnings(months);
   }, [sb]);
 
   useEffect(() => {
@@ -50,7 +54,7 @@ export default function DashboardPage() {
         <Card title="Planlanan Ders" value={`${totals.doneCount}/${totals.count}`} subtitle="Bu ay · yapılan / planlanan" icon={<CalendarIcon />} accent="#9333ea" />
       </div>
 
-      <MonthlyEarningsChart />
+      <MonthlyEarningsChart rows={earnings} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <UnpaidLessonsPanel />

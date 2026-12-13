@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
-import { createClient } from "@/lib/supabase/client";
-import { getMonthlyEarnings, type MonthlyEarning } from "@/lib/data";
+import type { MonthlyEarning } from "@/lib/data";
 import { TR_MONTHS_SHORT, money } from "@/lib/utils";
 
 function CustomTooltip({ active, payload, label }: any) {
@@ -16,16 +15,10 @@ function CustomTooltip({ active, payload, label }: any) {
   );
 }
 
-export default function MonthlyEarningsChart() {
-  const sb = useMemo(() => createClient(), []);
-  const [rows, setRows] = useState<MonthlyEarning[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    getMonthlyEarnings(sb)
-      .then(setRows)
-      .finally(() => setLoading(false));
-  }, [sb]);
+/** Veriyi Dashboard sayfası yükler (üstteki kartlarla aynı anda); null = yükleniyor. */
+export default function MonthlyEarningsChart({ rows: rowsProp }: { rows: MonthlyEarning[] | null }) {
+  const loading = rowsProp === null;
+  const rows = rowsProp || [];
 
   const chartData = rows.map((r) => {
     const [y, m] = r.monthKey.split("-").map(Number);

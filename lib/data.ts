@@ -225,17 +225,37 @@ async function removeStrayInstances(sb: SupabaseClient, m: any) {
 
 /** Tekrarlayan (haftalık) planların ileriki/geçmiş 90 günlük tekil kayıtlarını oluşturur.
  *  Her yeni kayıt, kendi tarihinin ait olduğu ayın geçerli (aylık) ücretini kullanır. */
-export async function ensureRecurringInstances(sb: SupabaseClient, untilDays = 90) {
+/** Bir öğrencinin aylık ücretlerini TEK sorguda okuyup, ay → ücret
+ *  çözen bir fonksiyon döner (getEffectiveFee ile aynı kural). Eskiden her
+ *  tekrar haftası için 1-2 ayrı sorgu atılıyordu. */
+async function makeFeeResolver(sb: SupabaseClient, studentId: number): Promise<(monthKeyStr: string) => number> {
+  const [{ data: feeRows }, { data: student }] = await Promise.all([
+    sb.from("student_monthly_fees").select("month_key, fee").eq("student_id", studentId).order("month_key", { ascending: false }),
+    sb.from("students").select("fee").eq("id", studentId).maybeSingle(),
+  ]);
+  const rows = (feeRows || []) as { month_key: string; fee: number }[];
+  const base = student?.fee || 0;
+  return (monthKeyStr: string) => {
+    const hit = rows.find((r) => r.month_key <= monthKeyStr);
+    return hit ? hit.fee : base;
+  };
+}
+
+/** onlyMasterIds verilirse SADECE o serilerin tekrarları üretilir (yeni ders
+ *  kaydedilirken kullanılır; tüm serileri dolaşmak kaydetmeyi yavaşlatıyordu).
+ *  Verilmezse (arkaplan işi) tüm seriler kontrol edilir. */
+export async function ensureRecurringInstances(sb: SupabaseClient, untilDays = 90, onlyMasterIds?: number[]) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const start = addDays(today, -30);
   const end = addDays(today, untilDays);
 
-  const { data: masters, error } = await sb
-    .from("planned")
-    .select("*")
-    .eq("recurring", true)
-    .is("parent_plan_id", null);
+  let mq = sb.from("planned").select("*").eq("recurring", true).is("parent_plan_id", null);
+  if (onlyMasterIds) {
+    if (onlyMasterIds.length === 0) return;
+    mq = mq.in("id", onlyMasterIds);
+  }
+  const { data: masters, error } = await mq;
   if (error) throw error;
 
   for (const listed of masters || []) {
@@ -264,36 +284,44 @@ export async function ensureRecurringInstances(sb: SupabaseClient, untilDays = 9
       .gte("lesson_date", toISODate(d))
       .lte("lesson_date", toISODate(finalEnd));
     const existingDates = new Set((existingRows || []).map((x: any) => x.lesson_date));
+    const missing: string[] = [];
     while (d <= finalEnd) {
       const dISO = toISODate(d);
-      if (dISO !== m.lesson_date) {
-        if (!existingDates.has(dISO)) {
-          // Grup dersinde ücret öğrenci başına sabittir (ör. 3.500 TL), öğrencinin
-          // bireysel aylık ücreti kullanılmaz.
-          const instanceFee = m.group_id ? m.fee : await getEffectiveFee(sb, m.student_id, dISO.slice(0, 7));
-          // Eş zamanlı çağrılarda aynı satırın iki kez eklenmesini önlemek için
-          // çakışma olunca yoksay (onConflict do nothing)
-          await sb.from("planned").insert({
-            student_id: m.student_id,
-            lesson_date: dISO,
-            lesson_time: m.lesson_time,
-            fee: instanceFee,
-            note: m.note,
-            recurring: false,
-            weekday,
-            recurrence_end: m.recurrence_end,
-            parent_plan_id: m.id,
-            status: "planned",
-            group_id: m.group_id ?? null,
-          }).select().maybeSingle();
-        }
-      }
+      if (dISO !== m.lesson_date && !existingDates.has(dISO)) missing.push(dISO);
       d = addDays(d, 7);
     }
+    if (missing.length === 0) continue;
+
+    // Grup dersinde ücret öğrenci başına sabittir (ör. 3.500 TL), öğrencinin
+    // bireysel aylık ücreti kullanılmaz. Diğerlerinde her haftanın kendi
+    // ayının ücreti kullanılır (tek sorguyla okunur).
+    const feeFor = m.group_id ? () => m.fee : await makeFeeResolver(sb, m.student_id);
+    // Eksik haftaların hepsi TEK istekte eklenir.
+    await sb.from("planned").insert(
+      missing.map((dISO) => ({
+        student_id: m.student_id,
+        lesson_date: dISO,
+        lesson_time: m.lesson_time,
+        fee: feeFor(dISO.slice(0, 7)),
+        note: m.note,
+        recurring: false,
+        weekday,
+        recurrence_end: m.recurrence_end,
+        parent_plan_id: m.id,
+        status: "planned",
+        group_id: m.group_id ?? null,
+      }))
+    );
   }
 }
 
 // ============ DASHBOARD ============
+
+/** Henüz "yapıldı" kaydına (lessons) dönüşmemiş planlı ders durumları.
+ *  "materializing", arkaplan işinin dersi o an "yapıldı"ya çevirdiği kısa
+ *  ara durumdur; sayılmazsa toplamlar o birkaç saniye boyunca eksik görünür.
+ *  Dashboard kartı ve Aylık Kazanç grafiği AYNI tanımı kullanır. */
+const PENDING_STATUSES = ["planned", "materializing"];
 
 /** Ders sayısı: grup dersinin her öğrenci kaydı ayrı satırdır ama tek ders
  *  sayılır (aynı group_id + tarih + saat). */
@@ -326,7 +354,7 @@ export async function getDashboardTotals(sb: SupabaseClient, monthText: string) 
     // Tüm gerçekleşmiş dersler (lessons tablosu)
     sb.from("lessons").select("fee,group_id,lesson_date,lesson_time").gte("lesson_date", start).lt("lesson_date", end),
     // Henüz yapılmamış planlı dersler (planned tablosu, status=planned, materialized yok)
-    sb.from("planned").select("fee,group_id,lesson_date,lesson_time").gte("lesson_date", start).lt("lesson_date", end).eq("status", "planned").is("materialized_lesson_id", null),
+    sb.from("planned").select("fee,group_id,lesson_date,lesson_time").gte("lesson_date", start).lt("lesson_date", end).in("status", PENDING_STATUSES).is("materialized_lesson_id", null),
     // Ödenen dersler
     sb.from("lessons").select("fee").gte("lesson_date", start).lt("lesson_date", end).eq("paid", true),
     // Bugüne kadar yapılan dersler
@@ -687,7 +715,7 @@ export async function planLesson(
     const { error: e3 } = await sb.from("lessons").update({ planned_id: plan.id }).eq("id", lesson.id);
     if (e3) throw e3;
   } else {
-    const { error } = await sb.from("planned").insert({
+    const { data: inserted, error } = await sb.from("planned").insert({
       student_id: params.studentId,
       lesson_date: params.date,
       lesson_time: params.time,
@@ -698,7 +726,7 @@ export async function planLesson(
       recurrence_end: params.recurring ? params.recurrenceEnd : null,
       status: "planned",
       group_id: groupId,
-    });
+    }).select("id").single();
     if (error) throw error;
 
     // Tekrarlı bir ders kaydedildiğinde, sonraki haftaların derslerini arkaplan
@@ -706,9 +734,12 @@ export async function planLesson(
     // Aksi halde kullanıcı kaydettikten sonra takvimde ileri haftalara
     // baktığında dersler henüz üretilmediği için boş görünüyordu.
     if (params.recurring && !params.skipEnsure) {
-      await ensureRecurringInstances(sb);
+      // Sadece yeni oluşturulan serinin haftalarını üret (tüm serileri değil).
+      await ensureRecurringInstances(sb, 90, [inserted.id]);
     }
+    return params.recurring ? (inserted.id as number) : null;
   }
+  return null;
 }
 
 /** Grup kimliği (uuid). crypto.randomUUID bazı eski tarayıcılarda yok. */
@@ -751,9 +782,11 @@ export async function planLessonOrGroup(
   const groupId = newGroupId();
   // İki öğrencinin kaydını aç, tekrarlı derslerin üretimini sonda BİR kez çalıştır
   // (her öğrenci için ayrı çalıştırmak kaydetmeyi gereksiz yere yavaşlatıyordu).
-  await planLesson(sb, { ...base, groupId, skipEnsure: true });
-  await planLesson(sb, { ...base, studentId: studentId2, groupId, skipEnsure: true });
-  if (base.recurring) await ensureRecurringInstances(sb);
+  const id1 = await planLesson(sb, { ...base, groupId, skipEnsure: true });
+  const id2 = await planLesson(sb, { ...base, studentId: studentId2, groupId, skipEnsure: true });
+  if (base.recurring) {
+    await ensureRecurringInstances(sb, 90, [id1, id2].filter((x): x is number => typeof x === "number"));
+  }
 }
 
 export type RecurringScope = "one" | "future";
@@ -1217,16 +1250,21 @@ export async function getMonthlyEarnings(sb: SupabaseClient): Promise<MonthlyEar
 
   const startISO = toISODate(new Date(startYear, startMonth, 1));
 
-  // Geçmiş + bu ay yapılan dersler → lessons tablosundan
-  const { data: lessonData, error: e1 } = await sb.from("lessons").select("lesson_date, fee").gte("lesson_date", startISO);
-  // Bu ayın geri kalan planları → planned tablosundan (sadece gelecek + status=planned)
-  const { data: futureData, error: e2 } = await sb
-    .from("planned")
-    .select("lesson_date, fee")
-    .gte("lesson_date", todayISO)
-    .lt("lesson_date", currentMonthEnd)
-    .eq("status", "planned")
-    .is("materialized_lesson_id", null);
+  // Her ayın toplamı, Dashboard'daki "Tahmini Aylık Gelir" kartıyla AYNI
+  // tanımla hesaplanır: o aydaki yapılan dersler (lessons) + henüz yapılana
+  // dönüşmemiş planlı dersler. Eskiden grafik sadece bugünden sonraki
+  // planları sayıyordu; arkaplan işi geçmiş saatteki dersleri "yapıldı"ya
+  // çevirene kadar kart ile grafik birbirini tutmuyordu.
+  const [{ data: lessonData, error: e1 }, { data: futureData, error: e2 }] = await Promise.all([
+    sb.from("lessons").select("lesson_date, fee").gte("lesson_date", startISO).lt("lesson_date", currentMonthEnd),
+    sb
+      .from("planned")
+      .select("lesson_date, fee")
+      .gte("lesson_date", startISO)
+      .lt("lesson_date", currentMonthEnd)
+      .in("status", PENDING_STATUSES)
+      .is("materialized_lesson_id", null),
+  ]);
   if (e1) throw e1;
   if (e2) throw e2;
 
