@@ -1232,7 +1232,7 @@ export async function quickAddLesson(
 
 // ============ AYLIK KAZANÇ GEÇMİŞİ ============
 
-export type MonthlyEarning = { monthKey: string; total: number };
+export type MonthlyEarning = { monthKey: string; total: number; count: number };
 
 /** İlk plandan (uygulamanın gerçekten kullanılmaya başladığı aydan) bugüne
  *  kadar her ayın TAHMİNİ toplam gelirini (o ay için planlanan tüm derslerin
@@ -1265,10 +1265,10 @@ export async function getMonthlyEarnings(sb: SupabaseClient): Promise<MonthlyEar
   // planları sayıyordu; arkaplan işi geçmiş saatteki dersleri "yapıldı"ya
   // çevirene kadar kart ile grafik birbirini tutmuyordu.
   const [{ data: lessonData, error: e1 }, { data: futureData, error: e2 }] = await Promise.all([
-    sb.from("lessons").select("lesson_date, fee").gte("lesson_date", startISO).lt("lesson_date", currentMonthEnd),
+    sb.from("lessons").select("lesson_date, lesson_time, fee, group_id").gte("lesson_date", startISO).lt("lesson_date", currentMonthEnd),
     sb
       .from("planned")
-      .select("lesson_date, fee")
+      .select("lesson_date, lesson_time, fee, group_id")
       .gte("lesson_date", startISO)
       .lt("lesson_date", currentMonthEnd)
       .in("status", PENDING_STATUSES)
@@ -1278,19 +1278,29 @@ export async function getMonthlyEarnings(sb: SupabaseClient): Promise<MonthlyEar
   if (e2) throw e2;
 
   const totals = new Map<string, number>();
+  const monthRows = new Map<string, { group_id?: string | null; lesson_date?: string; lesson_time?: string }[]>();
   const cursor = new Date(startYear, startMonth, 1);
   const endCursor = new Date(today.getFullYear(), today.getMonth(), 1);
   while (cursor <= endCursor) {
     const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`;
     totals.set(key, 0);
+    monthRows.set(key, []);
     cursor.setMonth(cursor.getMonth() + 1);
   }
   for (const row of [...(lessonData || []), ...(futureData || [])]) {
     const key = row.lesson_date.slice(0, 7);
-    if (totals.has(key)) totals.set(key, (totals.get(key) || 0) + (row.fee || 0));
+    if (!totals.has(key)) continue;
+    totals.set(key, (totals.get(key) || 0) + (row.fee || 0));
+    monthRows.get(key)!.push(row);
   }
 
-  return Array.from(totals.entries()).map(([monthKey, total]) => ({ monthKey, total }));
+  // Ders sayısı Dashboard'daki "Ders Sayısı" kartıyla aynı kurala göre:
+  // grup dersi (aynı group_id + tarih + saat) tek ders sayılır.
+  return Array.from(totals.entries()).map(([monthKey, total]) => ({
+    monthKey,
+    total,
+    count: countLessons(monthRows.get(monthKey) || []),
+  }));
 }
 
 // ============ ÖĞRENCİ DERS NOTLARI ============

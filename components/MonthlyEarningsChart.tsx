@@ -11,6 +11,8 @@ function CustomTooltip({ active, payload, label }: any) {
     <div className="rounded-xl border border-[#26364f] bg-[#101828] px-3 py-2 shadow-xl backdrop-blur-sm">
       <div className="text-[11px] text-muted mb-0.5">{label}</div>
       <div className="text-sm font-bold text-white">{money(payload[0].value)}</div>
+      <div className="text-[11px] text-muted mt-0.5">{payload[0].payload.count} ders</div>
+      <div className="text-[11px] text-muted">Ortalama {money(payload[0].payload.avg)} / ders</div>
     </div>
   );
 }
@@ -22,8 +24,14 @@ export default function MonthlyEarningsChart({ rows: rowsProp }: { rows: Monthly
 
   const chartData = rows.map((r) => {
     const [y, m] = r.monthKey.split("-").map(Number);
-    return { label: `${TR_MONTHS_SHORT[m - 1]} '${String(y).slice(2)}`, total: r.total };
+    return {
+      label: `${TR_MONTHS_SHORT[m - 1]} '${String(y).slice(2)}`,
+      total: r.total,
+      count: r.count,
+      avg: r.count > 0 ? Math.round(r.total / r.count) : 0,
+    };
   });
+  const current = chartData.length ? chartData[chartData.length - 1] : null;
 
   const currentTotal = rows.length ? rows[rows.length - 1].total : 0;
   const prevTotal = rows.length > 1 ? rows[rows.length - 2].total : 0;
@@ -40,7 +48,10 @@ export default function MonthlyEarningsChart({ rows: rowsProp }: { rows: Monthly
           </span>
         )}
       </div>
-      <div className="text-lg font-bold text-white mb-2">{loading ? "…" : money(currentTotal)}</div>
+      <div className="text-lg font-bold text-white">{loading ? "…" : money(currentTotal)}</div>
+      <div className="text-xs text-muted mb-2">
+        {loading || !current ? "\u00a0" : `Bu ay ${current.count} ders · Ortalama ${money(current.avg)} / ders`}
+      </div>
 
       {loading ? (
         <div className="h-[150px] flex items-center justify-center text-sm text-muted">Yükleniyor…</div>
