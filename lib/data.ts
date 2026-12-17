@@ -350,6 +350,8 @@ export async function getDashboardTotals(sb: SupabaseClient, monthText: string) 
     { data: futurePlanned, error: e2 },
     { data: paidRows, error: e3 },
     { data: earnedRows, error: e4 },
+    { data: prepaidRows, error: e5 },
+    { data: unpaidRows, error: e6 },
   ] = await Promise.all([
     // Tüm gerçekleşmiş dersler (lessons tablosu)
     sb.from("lessons").select("fee,group_id,lesson_date,lesson_time").gte("lesson_date", start).lt("lesson_date", end),
@@ -359,13 +361,21 @@ export async function getDashboardTotals(sb: SupabaseClient, monthText: string) 
     sb.from("lessons").select("fee").gte("lesson_date", start).lt("lesson_date", end).eq("paid", true),
     // Bugüne kadar yapılan dersler
     sb.from("lessons").select("fee").gte("lesson_date", start).lt("lesson_date", end).lte("lesson_date", today),
+    // Henüz yapılmamış ama PEŞİN ödenmiş planlı dersler (alınan paraya dahil).
+    // Ders yapıldığında ödeme bilgisi "yapıldı" kaydına taşınır, iki kez sayılmaz.
+    sb.from("planned").select("fee").gte("lesson_date", start).lt("lesson_date", end).in("status", PENDING_STATUSES).is("materialized_lesson_id", null).eq("paid", true),
+    // Yapılmış ama ödenmemiş dersler (alınmayan)
+    sb.from("lessons").select("fee").gte("lesson_date", start).lt("lesson_date", end).eq("paid", false),
   ]);
-  if (e1 || e2 || e3 || e4) throw e1 || e2 || e3 || e4;
+  if (e1 || e2 || e3 || e4 || e5 || e6) throw e1 || e2 || e3 || e4 || e5 || e6;
   const sum = (rows: { fee: number }[] | null) => (rows || []).reduce((a, r) => a + (r.fee || 0), 0);
   return {
     planned: sum(lessonRows as any) + sum(futurePlanned as any),
     earned: sum(earnedRows as any),
-    paid: sum(paidRows as any),
+    // Alınan: yapılmış ve ödenmiş + peşin ödenmiş planlı dersler
+    paid: sum(paidRows as any) + sum(prepaidRows as any),
+    // Alınmayan: yapılmış ama henüz ödenmemiş dersler
+    unpaid: sum(unpaidRows as any),
     // Grup dersleri (aynı group_id + tarih + saat) tek ders sayılır; gelir
     // ise her öğrencinin kendi ücretiyle ayrı ayrı toplanır.
     count: countLessons([...(lessonRows || []), ...(futurePlanned || [])] as any),

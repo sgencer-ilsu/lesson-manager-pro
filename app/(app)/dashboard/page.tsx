@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Card from "@/components/Card";
-import { WalletIcon, TrendingUpIcon, CheckCircleIcon, CalendarIcon } from "@/components/icons";
+import { WalletIcon, TrendingUpIcon, CheckCircleIcon, CalendarIcon, AlertIcon } from "@/components/icons";
 import MonthlyEarningsChart from "@/components/MonthlyEarningsChart";
 import UnpaidLessonsPanel from "@/components/UnpaidLessonsPanel";
 import StudentEarningsRankingPanel from "@/components/StudentEarningsRankingPanel";
@@ -13,7 +13,7 @@ import { money, monthKey, TR_DAYS, TR_MONTHS } from "@/lib/utils";
 export default function DashboardPage() {
   const sb = createClient();
   const [now, setNow] = useState(new Date());
-  const [totals, setTotals] = useState({ planned: 0, earned: 0, paid: 0, count: 0, doneCount: 0 });
+  const [totals, setTotals] = useState({ planned: 0, earned: 0, paid: 0, unpaid: 0, count: 0, doneCount: 0 });
   const [earnings, setEarnings] = useState<MonthlyEarning[] | null>(null);
 
   useEffect(() => {
@@ -48,10 +48,11 @@ export default function DashboardPage() {
       </div>
 
       <div className="flex gap-4 flex-wrap">
-        <Card title="Tahmini Aylık Gelir" value={money(totals.planned)} subtitle="Bu ay planlanan" icon={<WalletIcon />} accent="#2563eb" />
-        <Card title="Bugüne Kadar Hakediş" value={money(totals.earned)} subtitle="Zamanı gelen dersler" icon={<TrendingUpIcon />} accent="#22c55e" />
-        <Card title="Tahsil Edilen" value={money(totals.paid)} subtitle="Ödenen" icon={<CheckCircleIcon />} accent="#f59e0b" />
-        <Card title="Planlanan Ders" value={`${totals.doneCount}/${totals.count}`} subtitle="Bu ay · yapılan / planlanan" icon={<CalendarIcon />} accent="#9333ea" />
+        <Card title="Aylık Gelir" value={money(totals.planned)} subtitle="Bu ay planlanan tüm dersler" icon={<WalletIcon />} accent="#2563eb" />
+        <Card title="Yapılan" value={money(totals.earned)} subtitle="Bu ay yapılmış dersler" icon={<TrendingUpIcon />} accent="#22c55e" />
+        <Card title="Alınan" value={money(totals.paid)} subtitle="Ödenen (peşin dahil)" icon={<CheckCircleIcon />} accent="#f59e0b" />
+        <Card title="Alınmayan" value={money(totals.unpaid)} subtitle="Yapılmış, ödenmemiş" icon={<AlertIcon />} accent="#dc2626" />
+        <Card title="Ders Sayısı" value={`${totals.doneCount}/${totals.count}`} subtitle="Bu ay · yapılan / planlanan" icon={<CalendarIcon />} accent="#9333ea" />
       </div>
 
       <MonthlyEarningsChart rows={earnings} />
