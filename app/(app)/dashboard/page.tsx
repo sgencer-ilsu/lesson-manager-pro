@@ -51,7 +51,7 @@ export default function DashboardPage() {
         <Card title="Aylık Gelir" value={money(totals.planned)} subtitle="Bu ay planlanan tüm dersler" icon={<WalletIcon />} accent="#2563eb" />
         <Card title="Yapılan" value={money(totals.earned)} subtitle="Bu ay yapılmış dersler" icon={<TrendingUpIcon />} accent="#22c55e" />
         <Card title="Alınan" value={money(totals.paid)} subtitle="Ödenen (peşin dahil)" icon={<CheckCircleIcon />} accent="#f59e0b" />
-        <Card title="Alınmayan" value={money(totals.unpaid)} subtitle="Yapılmış, ödenmemiş" icon={<AlertIcon />} accent="#dc2626" />
+        <Card title="Alınmayan" value={money(totals.unpaid)} subtitle="Aylık gelir − alınan" icon={<AlertIcon />} accent="#dc2626" />
         <Card title="Ders Sayısı" value={`${totals.doneCount}/${totals.count}`} subtitle="Bu ay · yapılan / planlanan" icon={<CalendarIcon />} accent="#9333ea" />
       </div>
 
