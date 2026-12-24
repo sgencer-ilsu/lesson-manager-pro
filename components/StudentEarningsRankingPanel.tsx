@@ -46,7 +46,7 @@ export default function StudentEarningsRankingPanel() {
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted">Bu ay için planlanmış ders yok.</p>
       ) : (
-        <div className="flex flex-col gap-2 max-h-[320px] overflow-y-auto pr-1">
+        <div className="flex flex-col gap-2">
           {rows.map((r, i) => {
             const pct = maxTotal ? Math.max(6, Math.round((r.total / maxTotal) * 100)) : 0;
             return (

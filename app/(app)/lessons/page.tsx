@@ -251,7 +251,7 @@ export default function LessonsPage() {
             <button
               className="btn"
               onClick={() => makeParentImage("download")}
-              disabled={!!parentBusy || !studentId || rows.length === 0}
+              disabled={parentBusy === "download" || !studentId || rows.length === 0}
               title={!studentId ? "Önce bir öğrenci seç" : "Mesaj, ders tablosu ve toplam ücret tek resimde (veli için)"}
             >
               {parentBusy === "download" ? "Hazırlanıyor…" : "Veli Raporu İndir"}
