@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { countLessons, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
 import { exportCSV, exportPDF } from "@/lib/export";
 import { exportStudentImage } from "@/lib/studentImage";
-import { copyParentImage, downloadParentImage } from "@/lib/parentImage";
+import { copyParentImage, downloadParentImage, parentGreetingName, type Honorific } from "@/lib/parentImage";
 import { TZ_OPTIONS } from "@/lib/timezones";
 import type { Student } from "@/lib/types";
 import { money, monthKey } from "@/lib/utils";
@@ -100,12 +100,31 @@ export default function LessonsPage() {
   const studentName = studentId ? students.find((s) => s.id === studentId)?.name || null : null;
   const parentName = studentId ? students.find((s) => s.id === studentId)?.parent_name || "" : "";
 
+  // Veli hitabı (Hanım/Bey) öğrenci başına bu tarayıcıda hatırlanır.
+  const [honorific, setHonorific] = useState<Honorific>("Hanım");
+  useEffect(() => {
+    if (!studentId) return;
+    try {
+      const v = localStorage.getItem(`veli-hitap-${studentId}`);
+      setHonorific(v === "Bey" ? "Bey" : "Hanım");
+    } catch {
+      setHonorific("Hanım");
+    }
+  }, [studentId]);
+  function changeHonorific(v: Honorific) {
+    setHonorific(v);
+    try {
+      if (studentId) localStorage.setItem(`veli-hitap-${studentId}`, v);
+    } catch {}
+  }
+  const greetingPreview = parentGreetingName(parentName, honorific);
+
   const [parentBusy, setParentBusy] = useState<"" | "download" | "copy">("");
   async function makeParentImage(kind: "download" | "copy") {
     if (!studentName || rows.length === 0) return;
     setParentBusy(kind);
     setImgMsg("");
-    const input = { rows, monthText: month, studentName, parentName };
+    const input = { rows, monthText: month, studentName, parentName, honorific };
     try {
       if (kind === "copy") {
         await copyParentImage(input);
@@ -171,6 +190,20 @@ export default function LessonsPage() {
             </select>
           </div>
 
+          <div>
+            <label className="block text-xs text-muted mb-1.5">Veli hitabı</label>
+            <select
+              className="input w-[110px]"
+              value={honorific}
+              onChange={(e) => changeHonorific(e.target.value as Honorific)}
+              disabled={!studentId}
+              title={greetingPreview ? `Resimde: "${greetingPreview} merhabalar"` : "Öğrenci kartında Veli Adı boş"}
+            >
+              <option value="Hanım">Hanım</option>
+              <option value="Bey">Bey</option>
+            </select>
+          </div>
+
           <div className="flex flex-wrap gap-2 ml-auto">
             <button className="btn-primary" onClick={filter} disabled={loading}>
               {loading ? "Filtreleniyor…" : "Filtrele"}
@@ -207,7 +240,12 @@ export default function LessonsPage() {
             </button>
           </div>
         </div>
-        {imgMsg && <p className="text-xs text-muted mt-3">{imgMsg}</p>}
+        {studentId && (
+          <p className="text-xs text-muted mt-3">
+            Veli raporu hitabı: {greetingPreview ? `"${greetingPreview} merhabalar, nasılsınız?"` : `"Merhabalar, nasılsınız?" (öğrenci kartında Veli Adı boş)`}
+          </p>
+        )}
+        {imgMsg && <p className="text-xs text-muted mt-1">{imgMsg}</p>}
       </div>
 
       <div className="flex flex-wrap gap-3">

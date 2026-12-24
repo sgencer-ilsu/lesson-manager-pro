@@ -91,14 +91,27 @@ function groupLabel(r: LessonRow) {
   return names.length > 1 ? `Grup dersi (${names.join("-")})` : "Grup dersi";
 }
 
+export type Honorific = "Hanım" | "Bey";
+
+/** "Sema Demir" + Hanım → "Sema Hanım"; "İlker Yıldız" + Bey → "İlker Bey".
+ *  Veli Adı zaten "… Hanım" / "… Bey" ile bitiyorsa olduğu gibi kullanılır. */
+export function parentGreetingName(parentName: string, honorific: Honorific): string {
+  const words = parentName.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "";
+  const last = words[words.length - 1].toLocaleLowerCase("tr-TR");
+  if (last === "hanım" || last === "bey") return words.join(" ");
+  return `${words[0]} ${honorific}`;
+}
+
 export type ParentImageInput = {
   rows: LessonRow[];
   monthText: string; // YYYY-MM
   studentName: string;
-  parentName: string; // öğrenci kartındaki "Veli Adı", olduğu gibi (örn. "Ayşegül Hanım")
+  parentName: string; // öğrenci kartındaki "Veli Adı" (örn. "Sema Demir")
+  honorific: Honorific;
 };
 
-export async function renderParentImage({ rows, monthText, studentName, parentName }: ParentImageInput): Promise<Blob> {
+export async function renderParentImage({ rows, monthText, studentName, parentName, honorific }: ParentImageInput): Promise<Blob> {
   await loadFonts();
 
   const [y, m] = monthText.split("-").map(Number);
@@ -121,7 +134,8 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   // Selamlama metnini önceden ölçmek için geçici bir bağlam
   const probe = document.createElement("canvas").getContext("2d")!;
   probe.font = `400 19px ${FONT}`;
-  const greet1 = parentName.trim() ? `${parentName.trim()} merhabalar, nasılsınız?` : "Merhabalar, nasılsınız?";
+  const who = parentGreetingName(parentName, honorific);
+  const greet1 = who ? `${who} merhabalar, nasılsınız?` : "Merhabalar, nasılsınız?";
   const greet2 = `${genitive(firstName)} ${monthName} ayı ders raporunu aşağıda bilgilerinize sunuyorum.`;
   const greetLines = [...wrap(probe, greet1, cw), ...wrap(probe, greet2, cw)];
   const LINE_H = 30;
