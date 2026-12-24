@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
-import { countLessons, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
+import { countLessons, markPaymentRequested, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
 import { exportCSV, exportPDF } from "@/lib/export";
 import { exportStudentImage } from "@/lib/studentImage";
 import { copyParentImage, downloadParentImage, parentGreetingName, renderParentImage, type Honorific } from "@/lib/parentImage";
@@ -164,6 +164,9 @@ export default function LessonsPage() {
         await downloadParentImage(input);
         setImgMsg("Veli raporu indirildi.");
       }
+      // Ücret istendi: bu ayın ödenmemiş dersleri Dashboard'daki
+      // "Bekleyen Ödemeler"de görünmeye başlar (ilk istenme tarihi korunur).
+      if (studentId) markPaymentRequested(sb, studentId, month).catch(() => {});
     } catch (e: any) {
       setImgMsg("Veli raporu oluşturulamadı: " + (e?.message || "bilinmeyen hata"));
     } finally {

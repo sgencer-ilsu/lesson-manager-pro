@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { getUnpaidLessons, updateLessonsPaid, type UnpaidStudentRow } from "@/lib/data";
-import { money } from "@/lib/utils";
+import { getUnpaidLessons, markUnpaidRowPaid, type UnpaidStudentRow } from "@/lib/data";
+import { money, TR_MONTHS } from "@/lib/utils";
 
 export default function UnpaidLessonsPanel() {
   const sb = useMemo(() => createClient(), []);
@@ -26,19 +26,24 @@ export default function UnpaidLessonsPanel() {
   }, []);
 
   async function markPaid(row: UnpaidStudentRow) {
-    // Optimistic: önce arayüzden kaldır, sonra o öğrencinin TÜM
-    // geçmiş ödenmemiş derslerini (lessonIds) tek seferde ödendi yap.
+    // Optimistic: önce arayüzden kaldır, sonra o öğrencinin listedeki TÜM
+    // ödenmemiş kayıtlarını (yapılmış + ücreti istenmiş planlı) ödendi yap.
     setRows((rs) => rs.filter((r) => r.student_id !== row.student_id));
     setTotal((t) => t - row.total);
-    await updateLessonsPaid(sb, row.lessonIds, true);
+    try {
+      await markUnpaidRowPaid(sb, row);
+    } catch (e: any) {
+      alert("Ödendi işaretlenemedi: " + (e?.message || "bilinmeyen hata"));
+      load();
+    }
   }
 
   return (
     <div className="card p-5">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="text-base font-bold text-white">Geçmişten Kalan Ödenmemiş Dersler</h2>
-          <p className="text-xs text-muted mt-0.5">önceki aylardan, hâlâ tahsil edilmemiş borçlar · öğrenci bazında</p>
+          <h2 className="text-base font-bold text-white">Bekleyen Ödemeler</h2>
+          <p className="text-xs text-muted mt-0.5">önceki aylardan kalanlar + veli raporu gönderilen bu ay · öğrenci bazında</p>
         </div>
         <div className="text-right">
           <div className="text-[11px] text-muted">Toplam</div>
@@ -49,7 +54,7 @@ export default function UnpaidLessonsPanel() {
       {loading ? (
         <p className="text-sm text-muted">Yükleniyor…</p>
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted">Geçmişten kalan ödenmemiş ders yok 🎉</p>
+        <p className="text-sm text-muted">Bekleyen ödeme yok 🎉</p>
       ) : (
         <div className="flex flex-col gap-1.5 max-h-[280px] overflow-y-auto pr-1">
           {rows.map((r) => (
@@ -59,12 +64,17 @@ export default function UnpaidLessonsPanel() {
                 <div className="text-sm font-semibold text-white truncate">
                   {r.student_name} <span className="text-[11px] text-muted font-normal">({r.count} ders)</span>
                 </div>
+                {r.requestedMonths.length > 0 && (
+                  <div className="text-[11px] text-sky-300">
+                    {r.requestedMonths.map((m) => TR_MONTHS[Number(m.slice(5)) - 1]).join(", ")} raporu gönderildi
+                  </div>
+                )}
               </div>
               <div className="text-sm font-semibold text-amber-300 shrink-0">{money(r.total)}</div>
               <button
                 onClick={() => markPaid(r)}
                 className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-900/40 text-emerald-300 hover:brightness-110 shrink-0"
-                title="Tüm geçmiş borcunu ödendi olarak işaretle"
+                title="Listedeki tüm ödenmemiş derslerini ödendi olarak işaretle"
               >
                 Ödendi işaretle
               </button>

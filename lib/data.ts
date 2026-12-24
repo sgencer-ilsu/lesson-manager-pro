@@ -399,7 +399,11 @@ export type UnpaidStudentRow = {
   total: number;
   count: number;
   lessonIds: number[];
+  /** Ücreti istenmiş aylardaki henüz yapılmamış (planlı) ödenmemiş dersler */
+  plannedIds: number[];
   oldestDate: string;
+  /** Ücreti istenmiş (veli raporu gönderilmiş) bu/sonraki aylar, örn. ["2026-12"] */
+  requestedMonths: string[];
 };
 
 export type StudentEarningRow = {
@@ -452,50 +456,98 @@ export async function getStudentEarningsRanking(sb: SupabaseClient, monthText: s
   return Array.from(byStudent.values()).sort((a, b) => b.total - a.total);
 }
 
-/** Önceki aylardan kalan, hâlâ ödenmemiş (paid=false) dersleri ÖĞRENCİ
- *  bazında gruplanmış olarak döner: her öğrenci için toplam borç, ders
- *  sayısı ve o öğrencinin tüm ödenmemiş ders id'leri (toplu "ödendi"
- *  işaretlemesi için). En eski borcu olan öğrenci en üstte.
- *  Bu ayın (henüz ay sonu gelmemiş) dersleri burada GÖSTERİLMEZ —
- *  çünkü ödeme zaten ay sonunda toplu alınıyor; sadece geçmiş aylardan
- *  kalan tahsilat takibi içindir. */
+/** Hâlâ ödenmemiş (paid=false) dersleri ÖĞRENCİ bazında gruplanmış olarak
+ *  döner: her öğrenci için toplam borç, ders sayısı ve ödenmemiş kayıt
+ *  id'leri (toplu "ödendi" işaretlemesi için). En eski borcu olan en üstte.
+ *  - Önceki aylardan kalan ödenmemiş dersler her zaman gösterilir.
+ *  - Bu ayın dersleri, o öğrencinin veli raporu kopyalanıp ücreti
+ *    istendiği anda (payment_requests) listeye girer; ay bitmeden
+ *    toplanmaya başlanan ödemeler de böylece takip edilir. Bu durumda
+ *    ayın henüz yapılmamış planlı dersleri de (raporda olduğu gibi) dahildir. */
 export async function getUnpaidLessons(sb: SupabaseClient): Promise<{ rows: UnpaidStudentRow[]; total: number }> {
   const currentMonthKey = monthKey();
   const { start: currentMonthStart } = monthRange(currentMonthKey);
-  const { data, error } = await sb
-    .from("lessons")
-    .select("id, student_id, lesson_date, lesson_time, fee, students(name, color)")
-    .lt("lesson_date", currentMonthStart)
-    .eq("paid", false)
-    .order("lesson_date", { ascending: true })
-    .order("lesson_time", { ascending: true });
-  if (error) throw error;
+
+  const [{ data: past, error: e1 }, { data: reqs, error: e2 }] = await Promise.all([
+    sb
+      .from("lessons")
+      .select("id, student_id, lesson_date, lesson_time, fee, students(name, color)")
+      .lt("lesson_date", currentMonthStart)
+      .eq("paid", false)
+      .order("lesson_date", { ascending: true })
+      .order("lesson_time", { ascending: true }),
+    sb.from("payment_requests").select("student_id, month").gte("month", currentMonthKey),
+  ]);
+  if (e1) throw e1;
+  // Tablo henüz yoksa (migration çalışmadıysa) eski davranışla devam et
+  const requests = e2 ? [] : ((reqs || []) as { student_id: number; month: string }[]);
+
+  type Item = { kind: "lesson" | "planned"; id: number; student_id: number; lesson_date: string; fee: number; students: any };
+  const items: Item[] = ((past || []) as any[]).map((r) => ({ kind: "lesson", ...r }));
+
+  if (requests.length) {
+    const months = Array.from(new Set(requests.map((r) => r.month))).sort();
+    const start = monthRange(months[0]).start;
+    const end = monthRange(months[months.length - 1]).end;
+    const ids = Array.from(new Set(requests.map((r) => r.student_id)));
+    const wanted = new Set(requests.map((r) => `${r.student_id}|${r.month}`));
+    const [{ data: ls, error: e3 }, { data: ps, error: e4 }] = await Promise.all([
+      sb.from("lessons").select("id, student_id, lesson_date, fee, students(name, color)").in("student_id", ids).gte("lesson_date", start).lt("lesson_date", end).eq("paid", false),
+      sb
+        .from("planned")
+        .select("id, student_id, lesson_date, fee, students(name, color)")
+        .in("student_id", ids)
+        .gte("lesson_date", start)
+        .lt("lesson_date", end)
+        .in("status", PENDING_STATUSES)
+        .is("materialized_lesson_id", null)
+        .eq("paid", false),
+    ]);
+    if (e3) throw e3;
+    if (e4) throw e4;
+    const inRequested = (r: any) => wanted.has(`${r.student_id}|${String(r.lesson_date).slice(0, 7)}`);
+    for (const r of (ls || []) as any[]) if (inRequested(r)) items.push({ kind: "lesson", ...r });
+    for (const r of (ps || []) as any[]) if (inRequested(r)) items.push({ kind: "planned", ...r });
+  }
 
   const byStudent = new Map<number, UnpaidStudentRow>();
-  for (const r of (data || []) as any[]) {
+  for (const r of items) {
     const id = r.student_id;
-    const existing = byStudent.get(id);
-    if (existing) {
-      existing.total += r.fee || 0;
-      existing.count += 1;
-      existing.lessonIds.push(r.id);
-      if (r.lesson_date < existing.oldestDate) existing.oldestDate = r.lesson_date;
-    } else {
-      byStudent.set(id, {
+    let row = byStudent.get(id);
+    if (!row) {
+      row = {
         student_id: id,
         student_name: r.students?.name || "",
         color: r.students?.color || "#7c3aed",
-        total: r.fee || 0,
-        count: 1,
-        lessonIds: [r.id],
+        total: 0,
+        count: 0,
+        lessonIds: [],
+        plannedIds: [],
         oldestDate: r.lesson_date,
-      });
+        requestedMonths: [],
+      };
+      byStudent.set(id, row);
     }
+    row.total += r.fee || 0;
+    row.count += 1;
+    (r.kind === "lesson" ? row.lessonIds : row.plannedIds).push(r.id);
+    if (r.lesson_date < row.oldestDate) row.oldestDate = r.lesson_date;
+    const m = r.lesson_date.slice(0, 7);
+    if (m >= currentMonthKey && !row.requestedMonths.includes(m)) row.requestedMonths.push(m);
   }
 
   const rows = Array.from(byStudent.values()).sort((a, b) => a.oldestDate.localeCompare(b.oldestDate));
   const total = rows.reduce((a, r) => a + r.total, 0);
   return { rows, total };
+}
+
+/** Bir öğrencinin listedeki tüm ödenmemiş kayıtlarını (yapılmış + planlı) ödendi yapar. */
+export async function markUnpaidRowPaid(sb: SupabaseClient, row: UnpaidStudentRow) {
+  await updateLessonsPaid(sb, row.lessonIds, true);
+  if (row.plannedIds.length) {
+    const { error } = await sb.from("planned").update({ paid: true }).in("id", row.plannedIds);
+    if (error) throw error;
+  }
 }
 
 /** Birden fazla ders kaydını tek seferde ödendi/ödenmedi olarak işaretler.
@@ -1327,5 +1379,16 @@ export async function getStudentLessonHistory(sb: SupabaseClient, studentId: num
 
 export async function updateLessonNotes(sb: SupabaseClient, lessonId: number, notes: string) {
   const { error } = await sb.from("lessons").update({ notes }).eq("id", lessonId);
+  if (error) throw error;
+}
+
+// ============ BEKLEYEN ÖDEMELER (veliden ücret istenen aylar) ============
+
+/** Veli raporu kopyalanınca/indirilince çağrılır. Aynı öğrenci + ay için
+ *  ilk istenme tarihi korunur (sonraki kopyalamalar kaydı değiştirmez). */
+export async function markPaymentRequested(sb: SupabaseClient, studentId: number, month: string) {
+  const { error } = await sb
+    .from("payment_requests")
+    .upsert({ student_id: studentId, month }, { onConflict: "user_id,student_id,month", ignoreDuplicates: true });
   if (error) throw error;
 }
