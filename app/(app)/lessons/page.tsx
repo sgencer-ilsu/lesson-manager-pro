@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { countLessons, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
 import { exportCSV, exportPDF } from "@/lib/export";
 import { exportStudentImage } from "@/lib/studentImage";
+import { copyParentImage, downloadParentImage } from "@/lib/parentImage";
 import { TZ_OPTIONS } from "@/lib/timezones";
 import type { Student } from "@/lib/types";
 import { money, monthKey } from "@/lib/utils";
@@ -97,6 +98,28 @@ export default function LessonsPage() {
   }
 
   const studentName = studentId ? students.find((s) => s.id === studentId)?.name || null : null;
+  const parentName = studentId ? students.find((s) => s.id === studentId)?.parent_name || "" : "";
+
+  const [parentBusy, setParentBusy] = useState<"" | "download" | "copy">("");
+  async function makeParentImage(kind: "download" | "copy") {
+    if (!studentName || rows.length === 0) return;
+    setParentBusy(kind);
+    setImgMsg("");
+    const input = { rows, monthText: month, studentName, parentName };
+    try {
+      if (kind === "copy") {
+        await copyParentImage(input);
+        setImgMsg("Veli raporu panoya kopyalandı, WhatsApp'ta sohbete yapıştırabilirsin.");
+      } else {
+        await downloadParentImage(input);
+        setImgMsg("Veli raporu indirildi.");
+      }
+    } catch (e: any) {
+      setImgMsg("Veli raporu oluşturulamadı: " + (e?.message || "bilinmeyen hata"));
+    } finally {
+      setParentBusy("");
+    }
+  }
 
   return (
     <div className="max-w-[1200px] space-y-5">
@@ -148,7 +171,7 @@ export default function LessonsPage() {
             </select>
           </div>
 
-          <div className="flex gap-2 ml-auto">
+          <div className="flex flex-wrap gap-2 ml-auto">
             <button className="btn-primary" onClick={filter} disabled={loading}>
               {loading ? "Filtreleniyor…" : "Filtrele"}
             </button>
@@ -157,6 +180,22 @@ export default function LessonsPage() {
             </button>
             <button className="btn" onClick={() => exportPDF(rows, month, studentName)}>
               PDF Kaydet
+            </button>
+            <button
+              className="btn"
+              onClick={() => makeParentImage("download")}
+              disabled={!!parentBusy || !studentId || rows.length === 0}
+              title={!studentId ? "Önce bir öğrenci seç" : "Mesaj, ders tablosu ve toplam ücret tek resimde (veli için)"}
+            >
+              {parentBusy === "download" ? "Hazırlanıyor…" : "Veli Raporu İndir"}
+            </button>
+            <button
+              className="btn"
+              onClick={() => makeParentImage("copy")}
+              disabled={!!parentBusy || !studentId || rows.length === 0}
+              title={!studentId ? "Önce bir öğrenci seç" : "Veli raporu resmini panoya kopyala (WhatsApp'a yapıştırmak için)"}
+            >
+              {parentBusy === "copy" ? "Kopyalanıyor…" : "Veli Raporu Kopyala"}
             </button>
             <button
               className="btn"
