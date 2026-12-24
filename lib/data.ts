@@ -78,12 +78,38 @@ export async function getStudentsForMonth(
 }
 
 /** Bir öğrencinin belirli bir ay için ücretini kaydeder (yoksa oluşturur).
- *  O aydan itibaren, yeni bir ay için ayrıca değiştirilene kadar geçerli olur. */
+ *  O aydan itibaren, yeni bir ay için ayrıca değiştirilene kadar geçerli olur.
+ *  Tekrarlayan dersler ~3 ay önceden oluşturulduğu için, o aralıktaki henüz
+ *  YAPILMAMIŞ bireysel derslerin ücreti de yeni ücrete çekilir. Yapılmış
+ *  dersler ve grup dersleri (sabit grup ücreti) değişmez; daha sonraki bir ay
+ *  için ayrıca girilmiş ücret varsa o aydan itibarenine dokunulmaz. */
 export async function setMonthlyFee(sb: SupabaseClient, studentId: number, monthKeyStr: string, fee: number) {
   const { error } = await sb
     .from("student_monthly_fees")
     .upsert({ student_id: studentId, month_key: monthKeyStr, fee }, { onConflict: "student_id,month_key" });
   if (error) throw error;
+
+  const { data: next, error: e2 } = await sb
+    .from("student_monthly_fees")
+    .select("month_key")
+    .eq("student_id", studentId)
+    .gt("month_key", monthKeyStr)
+    .order("month_key", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (e2) throw e2;
+
+  let q = sb
+    .from("planned")
+    .update({ fee })
+    .eq("student_id", studentId)
+    .is("group_id", null)
+    .in("status", PENDING_STATUSES)
+    .is("materialized_lesson_id", null)
+    .gte("lesson_date", monthRange(monthKeyStr).start);
+  if (next?.month_key) q = q.lt("lesson_date", monthRange(next.month_key).start);
+  const { error: e3 } = await q;
+  if (e3) throw e3;
 }
 
 // ============ TEMİZLİK (veri tutarlılığı) ============

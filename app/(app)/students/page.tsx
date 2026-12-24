@@ -62,7 +62,12 @@ export default function StudentsPage() {
     const fee = parseFloat(raw.replace(/[^0-9.]/g, "")) || 0;
     if (fee === student.monthFee) return;
     setStudents((rows) => rows.map((r) => (r.id === student.id ? { ...r, monthFee: fee } : r)));
-    await setMonthlyFee(sb, student.id, month, fee);
+    try {
+      await setMonthlyFee(sb, student.id, month, fee);
+    } catch (e: any) {
+      alert("Ücret kaydedilemedi: " + (e?.message || "bilinmeyen hata"));
+      await load(month);
+    }
   }
 
   // Modal açıkken arka sayfa scroll'unu engelle
@@ -100,7 +105,7 @@ export default function StudentsPage() {
         <label className="text-xs text-muted">Ay</label>
         <MonthPicker value={month} onChange={setMonth} />
         <span className="text-xs text-muted hidden sm:inline">
-          Ücret sütunu bu aya ait — değiştirmezseniz bir önceki aydan devam eder.
+          Ücret sütunu bu aya ait — değiştirince bu aydan itibaren henüz yapılmamış dersler de yeni ücrete geçer; değiştirmezseniz önceki aydan devam eder.
         </span>
       </div>
 
