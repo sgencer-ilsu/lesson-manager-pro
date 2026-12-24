@@ -397,13 +397,33 @@ export type UnpaidStudentRow = {
   student_name: string;
   color: string;
   total: number;
+  /** Bu ayın ödenmemiş tutarı (yapılmış + henüz yapılmamış planlı) */
+  thisMonth: number;
+  /** Önceki aylardan kalan ödenmemiş tutar */
+  past: number;
   count: number;
   lessonIds: number[];
-  /** Ücreti istenmiş aylardaki henüz yapılmamış (planlı) ödenmemiş dersler */
   plannedIds: number[];
-  oldestDate: string;
-  /** Ücreti istenmiş (veli raporu gönderilmiş) bu/sonraki aylar, örn. ["2026-12"] */
-  requestedMonths: string[];
+  /** Bu ayın veli raporu gönderildi mi (kopyalandı/indirildi) */
+  reportSent: boolean;
+};
+
+export type PaidStudentRow = {
+  student_id: number;
+  student_name: string;
+  color: string;
+  total: number;
+  count: number;
+};
+
+export type PaymentsOverview = {
+  unpaid: UnpaidStudentRow[];
+  paid: PaidStudentRow[];
+  /** = Dashboard "Alınmayan" kartı (bu ay) */
+  unpaidThisMonth: number;
+  unpaidPast: number;
+  /** = Dashboard "Alınan" kartı (bu ay, peşin dahil) */
+  paidThisMonth: number;
 };
 
 export type StudentEarningRow = {
@@ -456,89 +476,87 @@ export async function getStudentEarningsRanking(sb: SupabaseClient, monthText: s
   return Array.from(byStudent.values()).sort((a, b) => b.total - a.total);
 }
 
-/** Hâlâ ödenmemiş (paid=false) dersleri ÖĞRENCİ bazında gruplanmış olarak
- *  döner: her öğrenci için toplam borç, ders sayısı ve ödenmemiş kayıt
- *  id'leri (toplu "ödendi" işaretlemesi için). En eski borcu olan en üstte.
- *  - Önceki aylardan kalan ödenmemiş dersler her zaman gösterilir.
- *  - Bu ayın dersleri, o öğrencinin veli raporu kopyalanıp ücreti
- *    istendiği anda (payment_requests) listeye girer; ay bitmeden
- *    toplanmaya başlanan ödemeler de böylece takip edilir. Bu durumda
- *    ayın henüz yapılmamış planlı dersleri de (raporda olduğu gibi) dahildir. */
-export async function getUnpaidLessons(sb: SupabaseClient): Promise<{ rows: UnpaidStudentRow[]; total: number }> {
+/** Dashboard "Ödemeler" paneli: öğrenci bazında ödenmemiş ve ödenmiş tutarlar.
+ *  Bu ayın rakamları üstteki kartlarla AYNI tanımla hesaplanır (yapılmış
+ *  dersler + henüz yapılmamış planlı dersler), böylece "Ödenmeyen" =
+ *  "Alınmayan" ve "Ödenen" = "Alınan" olur. Önceki aylardan kalan
+ *  ödenmemiş dersler de ödenmeyen listesinde ayrıca gösterilir. */
+export async function getPaymentsOverview(sb: SupabaseClient): Promise<PaymentsOverview> {
   const currentMonthKey = monthKey();
-  const { start: currentMonthStart } = monthRange(currentMonthKey);
+  const { start, end } = monthRange(currentMonthKey);
+  const cols = "id, student_id, fee, paid, students(name, color)";
 
-  const [{ data: past, error: e1 }, { data: reqs, error: e2 }] = await Promise.all([
-    sb
-      .from("lessons")
-      .select("id, student_id, lesson_date, lesson_time, fee, students(name, color)")
-      .lt("lesson_date", currentMonthStart)
-      .eq("paid", false)
-      .order("lesson_date", { ascending: true })
-      .order("lesson_time", { ascending: true }),
-    sb.from("payment_requests").select("student_id, month").gte("month", currentMonthKey),
+  const [{ data: past, error: e1 }, { data: ls, error: e2 }, { data: ps, error: e3 }, { data: reqs, error: e4 }] = await Promise.all([
+    sb.from("lessons").select(cols).lt("lesson_date", start).eq("paid", false),
+    sb.from("lessons").select(cols).gte("lesson_date", start).lt("lesson_date", end),
+    sb.from("planned").select(cols).gte("lesson_date", start).lt("lesson_date", end).in("status", PENDING_STATUSES).is("materialized_lesson_id", null),
+    sb.from("payment_requests").select("student_id").eq("month", currentMonthKey),
   ]);
-  if (e1) throw e1;
-  // Tablo henüz yoksa (migration çalışmadıysa) eski davranışla devam et
-  const requests = e2 ? [] : ((reqs || []) as { student_id: number; month: string }[]);
+  if (e1 || e2 || e3) throw e1 || e2 || e3;
+  // payment_requests tablosu yoksa sadece "rapor gönderildi" etiketi çıkmaz
+  const sent = new Set(e4 ? [] : ((reqs || []) as any[]).map((r) => r.student_id as number));
 
-  type Item = { kind: "lesson" | "planned"; id: number; student_id: number; lesson_date: string; fee: number; students: any };
-  const items: Item[] = ((past || []) as any[]).map((r) => ({ kind: "lesson", ...r }));
-
-  if (requests.length) {
-    const months = Array.from(new Set(requests.map((r) => r.month))).sort();
-    const start = monthRange(months[0]).start;
-    const end = monthRange(months[months.length - 1]).end;
-    const ids = Array.from(new Set(requests.map((r) => r.student_id)));
-    const wanted = new Set(requests.map((r) => `${r.student_id}|${r.month}`));
-    const [{ data: ls, error: e3 }, { data: ps, error: e4 }] = await Promise.all([
-      sb.from("lessons").select("id, student_id, lesson_date, fee, students(name, color)").in("student_id", ids).gte("lesson_date", start).lt("lesson_date", end).eq("paid", false),
-      sb
-        .from("planned")
-        .select("id, student_id, lesson_date, fee, students(name, color)")
-        .in("student_id", ids)
-        .gte("lesson_date", start)
-        .lt("lesson_date", end)
-        .in("status", PENDING_STATUSES)
-        .is("materialized_lesson_id", null)
-        .eq("paid", false),
-    ]);
-    if (e3) throw e3;
-    if (e4) throw e4;
-    const inRequested = (r: any) => wanted.has(`${r.student_id}|${String(r.lesson_date).slice(0, 7)}`);
-    for (const r of (ls || []) as any[]) if (inRequested(r)) items.push({ kind: "lesson", ...r });
-    for (const r of (ps || []) as any[]) if (inRequested(r)) items.push({ kind: "planned", ...r });
-  }
-
-  const byStudent = new Map<number, UnpaidStudentRow>();
-  for (const r of items) {
-    const id = r.student_id;
-    let row = byStudent.get(id);
+  const unpaid = new Map<number, UnpaidStudentRow>();
+  const paid = new Map<number, PaidStudentRow>();
+  const unpaidRow = (r: any) => {
+    let row = unpaid.get(r.student_id);
     if (!row) {
       row = {
-        student_id: id,
+        student_id: r.student_id,
         student_name: r.students?.name || "",
         color: r.students?.color || "#7c3aed",
         total: 0,
+        thisMonth: 0,
+        past: 0,
         count: 0,
         lessonIds: [],
         plannedIds: [],
-        oldestDate: r.lesson_date,
-        requestedMonths: [],
+        reportSent: sent.has(r.student_id),
       };
-      byStudent.set(id, row);
+      unpaid.set(r.student_id, row);
     }
+    return row;
+  };
+
+  for (const r of (past || []) as any[]) {
+    const row = unpaidRow(r);
+    row.past += r.fee || 0;
     row.total += r.fee || 0;
     row.count += 1;
-    (r.kind === "lesson" ? row.lessonIds : row.plannedIds).push(r.id);
-    if (r.lesson_date < row.oldestDate) row.oldestDate = r.lesson_date;
-    const m = r.lesson_date.slice(0, 7);
-    if (m >= currentMonthKey && !row.requestedMonths.includes(m)) row.requestedMonths.push(m);
+    row.lessonIds.push(r.id);
+  }
+  const current = [
+    ...((ls || []) as any[]).map((r) => ({ ...r, kind: "lesson" })),
+    ...((ps || []) as any[]).map((r) => ({ ...r, kind: "planned" })),
+  ];
+  for (const r of current) {
+    if (r.paid) {
+      let row = paid.get(r.student_id);
+      if (!row) {
+        row = { student_id: r.student_id, student_name: r.students?.name || "", color: r.students?.color || "#7c3aed", total: 0, count: 0 };
+        paid.set(r.student_id, row);
+      }
+      row.total += r.fee || 0;
+      row.count += 1;
+    } else {
+      const row = unpaidRow(r);
+      row.thisMonth += r.fee || 0;
+      row.total += r.fee || 0;
+      row.count += 1;
+      (r.kind === "lesson" ? row.lessonIds : row.plannedIds).push(r.id);
+    }
   }
 
-  const rows = Array.from(byStudent.values()).sort((a, b) => a.oldestDate.localeCompare(b.oldestDate));
-  const total = rows.reduce((a, r) => a + r.total, 0);
-  return { rows, total };
+  const byName = (a: { student_name: string }, b: { student_name: string }) => a.student_name.localeCompare(b.student_name, "tr");
+  const unpaidRows = Array.from(unpaid.values()).filter((r) => r.total > 0).sort(byName);
+  const paidRows = Array.from(paid.values()).filter((r) => r.total > 0).sort(byName);
+  return {
+    unpaid: unpaidRows,
+    paid: paidRows,
+    unpaidThisMonth: unpaidRows.reduce((a, r) => a + r.thisMonth, 0),
+    unpaidPast: unpaidRows.reduce((a, r) => a + r.past, 0),
+    paidThisMonth: paidRows.reduce((a, r) => a + r.total, 0),
+  };
 }
 
 /** Bir öğrencinin listedeki tüm ödenmemiş kayıtlarını (yapılmış + planlı) ödendi yapar. */

@@ -2,19 +2,21 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { getUnpaidLessons, markUnpaidRowPaid, type UnpaidStudentRow } from "@/lib/data";
-import { money, TR_MONTHS } from "@/lib/utils";
+import { getPaymentsOverview, markUnpaidRowPaid, type PaymentsOverview, type UnpaidStudentRow } from "@/lib/data";
+import { money } from "@/lib/utils";
 
+const EMPTY: PaymentsOverview = { unpaid: [], paid: [], unpaidThisMonth: 0, unpaidPast: 0, paidThisMonth: 0 };
+
+/** Dashboard ödemeler paneli: üstte ödenmeyenler, altta ödeyenler (alfabetik).
+ *  "Ödenmeyen" toplamı "Alınmayan" kartına, "Ödenen" toplamı "Alınan"
+ *  kartına eşittir (bu ay). */
 export default function UnpaidLessonsPanel() {
   const sb = useMemo(() => createClient(), []);
-  const [rows, setRows] = useState<UnpaidStudentRow[]>([]);
-  const [total, setTotal] = useState(0);
+  const [data, setData] = useState<PaymentsOverview>(EMPTY);
   const [loading, setLoading] = useState(true);
 
   async function load() {
-    const { rows: r, total: t } = await getUnpaidLessons(sb);
-    setRows(r);
-    setTotal(t);
+    setData(await getPaymentsOverview(sb));
     setLoading(false);
   }
 
@@ -26,60 +28,85 @@ export default function UnpaidLessonsPanel() {
   }, []);
 
   async function markPaid(row: UnpaidStudentRow) {
-    // Optimistic: önce arayüzden kaldır, sonra o öğrencinin listedeki TÜM
-    // ödenmemiş kayıtlarını (yapılmış + ücreti istenmiş planlı) ödendi yap.
-    setRows((rs) => rs.filter((r) => r.student_id !== row.student_id));
-    setTotal((t) => t - row.total);
+    // Optimistic: ödenmeyenlerden çıkar; tam doğru rakamlar yeniden yüklenince gelir
+    setData((d) => ({
+      ...d,
+      unpaid: d.unpaid.filter((r) => r.student_id !== row.student_id),
+      unpaidThisMonth: d.unpaidThisMonth - row.thisMonth,
+      unpaidPast: d.unpaidPast - row.past,
+    }));
     try {
       await markUnpaidRowPaid(sb, row);
     } catch (e: any) {
       alert("Ödendi işaretlenemedi: " + (e?.message || "bilinmeyen hata"));
-      load();
     }
+    load();
   }
 
   return (
     <div className="card p-5">
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h2 className="text-base font-bold text-white">Bekleyen Ödemeler</h2>
-          <p className="text-xs text-muted mt-0.5">önceki aylardan kalanlar + veli raporu gönderilen bu ay · öğrenci bazında</p>
-        </div>
-        <div className="text-right">
-          <div className="text-[11px] text-muted">Toplam</div>
-          <div className="text-lg font-bold text-amber-300">{money(total)}</div>
+      <div className="mb-4">
+        <h2 className="text-base font-bold text-white">Ödemeler</h2>
+        <p className="text-xs text-muted mt-0.5">bu ay · öğrenci bazında, alfabetik</p>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="rounded-lg border border-[#1f2a40] bg-[#101828] px-3 py-2">
+            <div className="text-[11px] text-muted">Ödenmeyen</div>
+            <div className="text-lg font-bold text-amber-300">{money(data.unpaidThisMonth)}</div>
+            {data.unpaidPast > 0 && <div className="text-[11px] text-muted">+ önceki aylardan {money(data.unpaidPast)}</div>}
+          </div>
+          <div className="rounded-lg border border-[#1f2a40] bg-[#101828] px-3 py-2">
+            <div className="text-[11px] text-muted">Ödenen</div>
+            <div className="text-lg font-bold text-emerald-300">{money(data.paidThisMonth)}</div>
+          </div>
         </div>
       </div>
 
       {loading ? (
         <p className="text-sm text-muted">Yükleniyor…</p>
-      ) : rows.length === 0 ? (
-        <p className="text-sm text-muted">Bekleyen ödeme yok 🎉</p>
       ) : (
-        <div className="flex flex-col gap-1.5 max-h-[280px] overflow-y-auto pr-1">
-          {rows.map((r) => (
-            <div key={r.student_id} className="flex items-center gap-3 rounded-lg border border-[#1f2a40] bg-[#101828] px-3 py-2">
-              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-white truncate">
-                  {r.student_name} <span className="text-[11px] text-muted font-normal">({r.count} ders)</span>
-                </div>
-                {r.requestedMonths.length > 0 && (
-                  <div className="text-[11px] text-sky-300">
-                    {r.requestedMonths.map((m) => TR_MONTHS[Number(m.slice(5)) - 1]).join(", ")} raporu gönderildi
+        <div className="flex flex-col gap-1.5 max-h-[420px] overflow-y-auto pr-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-300/80 mt-1 mb-0.5">Ödenmeyenler</div>
+          {data.unpaid.length === 0 ? (
+            <p className="text-sm text-muted mb-2">Ödenmemiş ders yok 🎉</p>
+          ) : (
+            data.unpaid.map((r) => (
+              <div key={`u-${r.student_id}`} className="flex items-center gap-3 rounded-lg border border-[#1f2a40] bg-[#101828] px-3 py-2">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-white break-words">{r.student_name}</div>
+                  <div className="text-[11px] text-muted">
+                    {r.count} ders
+                    {r.past > 0 && <span> · önceki aylardan {money(r.past)}</span>}
+                    {r.reportSent && <span className="text-sky-300"> · rapor gönderildi</span>}
                   </div>
-                )}
+                </div>
+                <div className="text-sm font-semibold text-amber-300 shrink-0 whitespace-nowrap">{money(r.total)}</div>
+                <button
+                  onClick={() => markPaid(r)}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-900/40 text-emerald-300 hover:brightness-110 shrink-0 whitespace-nowrap"
+                  title="Bu öğrencinin listedeki tüm ödenmemiş derslerini ödendi olarak işaretle"
+                >
+                  Ödendi
+                </button>
               </div>
-              <div className="text-sm font-semibold text-amber-300 shrink-0">{money(r.total)}</div>
-              <button
-                onClick={() => markPaid(r)}
-                className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-900/40 text-emerald-300 hover:brightness-110 shrink-0"
-                title="Listedeki tüm ödenmemiş derslerini ödendi olarak işaretle"
-              >
-                Ödendi işaretle
-              </button>
-            </div>
-          ))}
+            ))
+          )}
+
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300/80 mt-3 mb-0.5">Ödeyenler</div>
+          {data.paid.length === 0 ? (
+            <p className="text-sm text-muted">Bu ay henüz ödeme yok.</p>
+          ) : (
+            data.paid.map((r) => (
+              <div key={`p-${r.student_id}`} className="flex items-center gap-3 rounded-lg border border-[#1f2a40] bg-[#101828]/60 px-3 py-2">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-white break-words">{r.student_name}</div>
+                  <div className="text-[11px] text-muted">{r.count} ders</div>
+                </div>
+                <div className="text-sm font-semibold text-emerald-300 shrink-0 whitespace-nowrap">{money(r.total)}</div>
+              </div>
+            ))
+          )}
         </div>
       )}
     </div>
