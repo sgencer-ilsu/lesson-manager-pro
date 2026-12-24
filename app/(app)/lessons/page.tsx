@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import { countLessons, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
 import { exportCSV, exportPDF } from "@/lib/export";
@@ -126,7 +127,9 @@ export default function LessonsPage() {
   const previewKey = studentId
     ? JSON.stringify([month, studentId, honorific, parentName, rows.map((r) => [r.row_type, r.row_id, r.lesson_date, r.lesson_time, r.fee, r.topic])])
     : "";
-  const [preview, setPreview] = useState<{ key: string; url: string } | null>(null);
+  const [preview, setPreview] = useState<{ key: string; url: string; blob: Blob } | null>(null);
+  const copyBtnRef = useRef<HTMLDivElement>(null);
+  const [previewPos, setPreviewPos] = useState<{ top: number; right: number; maxH: number } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewErr, setPreviewErr] = useState("");
   useEffect(() => () => {
@@ -134,12 +137,17 @@ export default function LessonsPage() {
   }, [preview]);
   async function openPreview() {
     if (!studentName || rows.length === 0) return;
+    const rect = copyBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const top = rect.bottom + 8;
+      setPreviewPos({ top, right: Math.max(8, window.innerWidth - rect.right), maxH: window.innerHeight - top - 12 });
+    }
     setPreviewOpen(true);
     if (preview?.key === previewKey) return;
     setPreviewErr("");
     try {
       const blob = await renderParentImage({ rows, monthText: month, studentName, parentName, honorific });
-      setPreview({ key: previewKey, url: URL.createObjectURL(blob) });
+      setPreview({ key: previewKey, url: URL.createObjectURL(blob), blob });
     } catch (e: any) {
       setPreviewErr(e?.message || "Önizleme oluşturulamadı");
     }
@@ -147,11 +155,10 @@ export default function LessonsPage() {
   async function makeParentImage(kind: "download" | "copy") {
     if (!studentName || rows.length === 0) return;
     setParentBusy(kind);
-    setImgMsg("");
     const input = { rows, monthText: month, studentName, parentName, honorific };
     try {
       if (kind === "copy") {
-        await copyParentImage(input);
+        await copyParentImage(input, preview?.key === previewKey ? preview.blob : undefined);
         setImgMsg("Veli raporu panoya kopyalandı, WhatsApp'ta sohbete yapıştırabilirsin.");
       } else {
         await downloadParentImage(input);
@@ -246,29 +253,43 @@ export default function LessonsPage() {
             >
               {parentBusy === "download" ? "Hazırlanıyor…" : "Veli Raporu İndir"}
             </button>
-            <div className="relative" onMouseEnter={openPreview} onMouseLeave={() => setPreviewOpen(false)}>
+            <div ref={copyBtnRef} onMouseEnter={openPreview} onMouseLeave={() => setPreviewOpen(false)}>
               <button
-                className="btn"
+                className="btn min-w-[170px]"
                 onClick={() => makeParentImage("copy")}
-                disabled={!!parentBusy || !studentId || rows.length === 0}
+                disabled={!studentId || rows.length === 0}
                 title={!studentId ? "Önce bir öğrenci seç" : undefined}
               >
-                {parentBusy === "copy" ? "Kopyalanıyor…" : "Veli Raporu Kopyala"}
+                Veli Raporu Kopyala
               </button>
-              {previewOpen && studentId && rows.length > 0 && (
-                <div className="absolute right-0 top-full z-50 pt-2">
-                  <div className="w-[380px] max-w-[90vw] max-h-[75vh] overflow-auto rounded-xl border border-[#26364f] bg-[#101828] p-2 shadow-2xl">
-                    <div className="px-1 pb-2 text-[11px] text-muted">Önizleme · kopyalamak için butona tıkla</div>
-                    {preview?.key === previewKey ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={preview.url} alt="Veli raporu önizlemesi" className="w-full rounded-lg" />
-                    ) : (
-                      <div className="h-[200px] flex items-center justify-center text-sm text-muted">{previewErr || "Hazırlanıyor…"}</div>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
+            {previewOpen &&
+              previewPos &&
+              studentId &&
+              rows.length > 0 &&
+              typeof document !== "undefined" &&
+              createPortal(
+                // Sayfadaki tablonun üstünde kalması için body'ye taşınır;
+                // fare olaylarını almaz, böylece butondan ayrılınca kapanır.
+                <div
+                  className="pointer-events-none fixed z-[1000] rounded-xl border border-[#26364f] bg-[#101828] p-2 shadow-2xl"
+                  style={{ top: previewPos.top, right: previewPos.right, width: 380, maxWidth: "90vw" }}
+                >
+                  <div className="px-1 pb-2 text-[11px] text-muted">Önizleme · kopyalamak için butona tıkla</div>
+                  {preview?.key === previewKey ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={preview.url}
+                      alt="Veli raporu önizlemesi"
+                      className="w-full rounded-lg object-contain object-top"
+                      style={{ maxHeight: Math.max(200, previewPos.maxH - 40) }}
+                    />
+                  ) : (
+                    <div className="h-[200px] flex items-center justify-center text-sm text-muted">{previewErr || "Hazırlanıyor…"}</div>
+                  )}
+                </div>,
+                document.body
+              )}
             <button
               className="btn"
               onClick={makeStudentImage}

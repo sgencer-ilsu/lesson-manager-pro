@@ -352,9 +352,10 @@ export async function downloadParentImage(input: ParentImageInput) {
 /** Resmi panoya kopyalar; WhatsApp Web / Masaüstü'nde Ctrl+V (Cmd+V) ile
  *  sohbete yapıştırılır. ClipboardItem'a Promise verilir ki Safari tıklama
  *  anındaki izni resim hazırlanırken kaybetmesin. */
-export async function copyParentImage(input: ParentImageInput) {
+export async function copyParentImage(input: ParentImageInput, ready?: Blob) {
   if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
     throw new Error("Bu tarayıcı resim kopyalamayı desteklemiyor, İndir'i kullan");
   }
-  await navigator.clipboard.write([new ClipboardItem({ "image/png": renderParentImage(input) })]);
+  // Önizlemede çizilmiş resim varsa yeniden çizmeden onu kopyala
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": ready ? Promise.resolve(ready) : renderParentImage(input) })]);
 }
