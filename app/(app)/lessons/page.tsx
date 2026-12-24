@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { countLessons, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
 import { exportCSV, exportPDF } from "@/lib/export";
 import { exportStudentImage } from "@/lib/studentImage";
-import { copyParentImage, downloadParentImage, parentGreetingName, type Honorific } from "@/lib/parentImage";
+import { copyParentImage, downloadParentImage, parentGreetingName, renderParentImage, type Honorific } from "@/lib/parentImage";
 import { TZ_OPTIONS } from "@/lib/timezones";
 import type { Student } from "@/lib/types";
 import { money, monthKey } from "@/lib/utils";
@@ -120,6 +120,30 @@ export default function LessonsPage() {
   const greetingPreview = parentGreetingName(parentName, honorific);
 
   const [parentBusy, setParentBusy] = useState<"" | "download" | "copy">("");
+
+  // "Kopyala"nın üzerine gelince resmin önizlemesi açılır. Aynı veriler için
+  // tekrar çizilmez; ay/öğrenci/hitap/dersler değişince yeniden üretilir.
+  const previewKey = studentId
+    ? JSON.stringify([month, studentId, honorific, parentName, rows.map((r) => [r.row_type, r.row_id, r.lesson_date, r.lesson_time, r.fee, r.topic])])
+    : "";
+  const [preview, setPreview] = useState<{ key: string; url: string } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewErr, setPreviewErr] = useState("");
+  useEffect(() => () => {
+    if (preview) URL.revokeObjectURL(preview.url);
+  }, [preview]);
+  async function openPreview() {
+    if (!studentName || rows.length === 0) return;
+    setPreviewOpen(true);
+    if (preview?.key === previewKey) return;
+    setPreviewErr("");
+    try {
+      const blob = await renderParentImage({ rows, monthText: month, studentName, parentName, honorific });
+      setPreview({ key: previewKey, url: URL.createObjectURL(blob) });
+    } catch (e: any) {
+      setPreviewErr(e?.message || "Önizleme oluşturulamadı");
+    }
+  }
   async function makeParentImage(kind: "download" | "copy") {
     if (!studentName || rows.length === 0) return;
     setParentBusy(kind);
@@ -222,14 +246,29 @@ export default function LessonsPage() {
             >
               {parentBusy === "download" ? "Hazırlanıyor…" : "Veli Raporu İndir"}
             </button>
-            <button
-              className="btn"
-              onClick={() => makeParentImage("copy")}
-              disabled={!!parentBusy || !studentId || rows.length === 0}
-              title={!studentId ? "Önce bir öğrenci seç" : "Veli raporu resmini panoya kopyala (WhatsApp'a yapıştırmak için)"}
-            >
-              {parentBusy === "copy" ? "Kopyalanıyor…" : "Veli Raporu Kopyala"}
-            </button>
+            <div className="relative" onMouseEnter={openPreview} onMouseLeave={() => setPreviewOpen(false)}>
+              <button
+                className="btn"
+                onClick={() => makeParentImage("copy")}
+                disabled={!!parentBusy || !studentId || rows.length === 0}
+                title={!studentId ? "Önce bir öğrenci seç" : undefined}
+              >
+                {parentBusy === "copy" ? "Kopyalanıyor…" : "Veli Raporu Kopyala"}
+              </button>
+              {previewOpen && studentId && rows.length > 0 && (
+                <div className="absolute right-0 top-full z-50 pt-2">
+                  <div className="w-[380px] max-w-[90vw] max-h-[75vh] overflow-auto rounded-xl border border-[#26364f] bg-[#101828] p-2 shadow-2xl">
+                    <div className="px-1 pb-2 text-[11px] text-muted">Önizleme · kopyalamak için butona tıkla</div>
+                    {preview?.key === previewKey ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={preview.url} alt="Veli raporu önizlemesi" className="w-full rounded-lg" />
+                    ) : (
+                      <div className="h-[200px] flex items-center justify-center text-sm text-muted">{previewErr || "Hazırlanıyor…"}</div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               className="btn"
               onClick={makeStudentImage}
