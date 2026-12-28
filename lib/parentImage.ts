@@ -109,9 +109,14 @@ export type ParentImageInput = {
   studentName: string;
   parentName: string; // öğrenci kartındaki "Veli Adı" (örn. "Sema Demir")
   honorific: Honorific;
+  /** Önceki aylardan kalan, hâlâ ödenmemiş dersler (ayrı bölümde gösterilir) */
+  carry?: LessonRow[];
 };
 
-export async function renderParentImage({ rows, monthText, studentName, parentName, honorific }: ParentImageInput): Promise<Blob> {
+/** Ay adının "-den/-dan" hâli: "Aralık'tan", "Nisan'dan", "Eylül'den". */
+const MONTH_ABLATIVE = ["Ocak'tan", "Şubat'tan", "Mart'tan", "Nisan'dan", "Mayıs'tan", "Haziran'dan", "Temmuz'dan", "Ağustos'tan", "Eylül'den", "Ekim'den", "Kasım'dan", "Aralık'tan"];
+
+export async function renderParentImage({ rows, monthText, studentName, parentName, honorific, carry = [] }: ParentImageInput): Promise<Blob> {
   await loadFonts();
 
   const [y, m] = monthText.split("-").map(Number);
@@ -121,6 +126,12 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   const fees = Array.from(new Set(sorted.map((r) => r.fee || 0)));
   const subjects = Array.from(new Set(sorted.map((r) => r.subject).filter(Boolean)));
   const firstName = studentName.trim().split(/\s+/)[0] || studentName;
+  const carrySorted = [...carry].sort((a, b) => (a.lesson_date + a.lesson_time).localeCompare(b.lesson_date + b.lesson_time));
+  const carryTotal = carrySorted.reduce((a, r) => a + (r.fee || 0), 0);
+  const carryMonths = Array.from(new Set(carrySorted.map((r) => Number(r.lesson_date.slice(5, 7)))));
+  // "Aralık'tan kalan" (tek ay) ya da "Önceki aylardan kalan"
+  const carryFrom = carryMonths.length === 1 ? MONTH_ABLATIVE[carryMonths[0] - 1] : "Önceki aylardan";
+  const grandTotal = total + carryTotal;
 
   // --- Ölçüler ---
   const cardX = OUTER;
@@ -136,7 +147,9 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   probe.font = `400 19px ${FONT}`;
   const who = parentGreetingName(parentName, honorific);
   const greet1 = who ? `${who} merhabalar, nasılsınız?` : "Merhabalar, nasılsınız?";
-  const greet2 = `${genitive(firstName)} ${monthName} ayı ders raporunu aşağıda bilgilerinize sunuyorum.`;
+  const greet2 = carrySorted.length
+    ? `${genitive(firstName)} ${monthName} ayı ders raporunu, ${carryMonths.length === 1 ? carryFrom : "önceki aylardan"} kalan ${carrySorted.length} ders ile birlikte aşağıda bilgilerinize sunuyorum.`
+    : `${genitive(firstName)} ${monthName} ayı ders raporunu aşağıda bilgilerinize sunuyorum.`;
   const greetLines = [...wrap(probe, greet1, cw), ...wrap(probe, greet2, cw)];
   const LINE_H = 30;
 
@@ -146,8 +159,11 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   const META_H = 62;
   const tableY = metaY + META_H + 18;
   const tableH = TH_H + sorted.length * ROW_H;
-  const totalY = tableY + tableH + 22;
-  const TOTAL_H = 78;
+  const CARRY_TITLE_H = 44;
+  const carryY = tableY + tableH + 18;
+  const carryH = carrySorted.length ? CARRY_TITLE_H + carrySorted.length * ROW_H : 0;
+  const totalY = tableY + tableH + (carrySorted.length ? 18 + carryH : 0) + 22;
+  const TOTAL_H = carrySorted.length ? 112 : 78;
   const signY = totalY + TOTAL_H + 40;
   const cardH = signY + 62 - OUTER;
   const H = cardH + 2 * OUTER;
@@ -255,8 +271,7 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   ctx.fillStyle = "#e2e8f0";
   ctx.fillRect(cx, tableY + TH_H - 2, cw, 2);
 
-  sorted.forEach((r, i) => {
-    const ry = tableY + TH_H + i * ROW_H;
+  const drawRow = (r: LessonRow, i: number, ry: number) => {
     const base = ry + 28;
     const [, mo, da] = r.lesson_date.split("-").map(Number);
     const wd = TR_WEEKDAYS_SHORT[new Date(`${r.lesson_date}T12:00:00`).getDay()];
@@ -298,7 +313,22 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
 
     ctx.fillStyle = "#f1f5f9";
     ctx.fillRect(cx, ry + ROW_H - 1, cw, 1);
-  });
+  };
+  sorted.forEach((r, i) => drawRow(r, i, tableY + TH_H + i * ROW_H));
+
+  // Önceki aylardan kalan (ödenmemiş) dersler
+  if (carrySorted.length) {
+    ctx.fillStyle = "#fff7ed";
+    roundRect(ctx, cx, carryY, cw, CARRY_TITLE_H - 8, 10);
+    ctx.fill();
+    ctx.fillStyle = "#c2410c";
+    ctx.font = `700 13px ${FONT}`;
+    ctx.fillText(`${carryFrom.toLocaleUpperCase("tr-TR")} KALAN (ÖDENMEMİŞ)`, cx + 12, carryY + 23);
+    ctx.textAlign = "right";
+    ctx.fillText(money(carryTotal), colFeeRight, carryY + 23);
+    ctx.textAlign = "left";
+    carrySorted.forEach((r, i) => drawRow(r, i, carryY + CARRY_TITLE_H + i * ROW_H));
+  }
 
   // Toplam kutusu
   const tg = ctx.createLinearGradient(cx, 0, cx + cw, 0);
@@ -309,16 +339,24 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   ctx.fill();
   ctx.strokeStyle = "#bbf7d0";
   ctx.stroke();
+  const breakdown = fees.length === 1 ? `${sorted.length} ders × ${money(fees[0])}` : `${sorted.length} ders`;
   ctx.fillStyle = "#166534";
   ctx.font = `400 15px ${FONT}`;
-  ctx.fillText(`${monthName} ayı toplam ücret`, cx + 22, totalY + 34);
-  ctx.fillStyle = "#15803d";
-  ctx.font = `700 13px ${FONT}`;
-  const breakdown = fees.length === 1 ? `${sorted.length} ders × ${money(fees[0])}` : `${sorted.length} ders`;
-  ctx.fillText(breakdown, cx + 22, totalY + 56);
+  if (carrySorted.length) {
+    ctx.fillText("Toplam ücret", cx + 22, totalY + 34);
+    ctx.fillStyle = "#15803d";
+    ctx.font = `700 13px ${FONT}`;
+    ctx.fillText(`${monthName}: ${breakdown} = ${money(total)}`, cx + 22, totalY + 60);
+    ctx.fillText(`${carryFrom} kalan: ${carrySorted.length} ders = ${money(carryTotal)}`, cx + 22, totalY + 84);
+  } else {
+    ctx.fillText(`${monthName} ayı toplam ücret`, cx + 22, totalY + 34);
+    ctx.fillStyle = "#15803d";
+    ctx.font = `700 13px ${FONT}`;
+    ctx.fillText(breakdown, cx + 22, totalY + 56);
+  }
   ctx.textAlign = "right";
   ctx.font = `700 32px ${FONT}`;
-  ctx.fillText(money(total), cx + cw - 22, totalY + 50);
+  ctx.fillText(money(grandTotal), cx + cw - 22, totalY + TOTAL_H / 2 + 11);
   ctx.textAlign = "left";
 
   // Kapanış

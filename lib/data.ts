@@ -1265,6 +1265,45 @@ export async function getLessonRows(
   return rows;
 }
 
+/** Veli raporuna "önceki aylardan kalan" olarak eklenecek ilk ay. Daha eski
+ *  aylarda gerçekte ödenmiş ama uygulamada işaretlenmemiş dersler olabileceği
+ *  için onlar rapora karışmaz. */
+export const CARRYOVER_FROM_MONTH = "2026-12";
+
+/** Seçilen aydan ÖNCEKİ aylarda (CARRYOVER_FROM_MONTH'tan itibaren) yapılmış
+ *  ama hâlâ ödenmemiş dersler: bir sonraki ayın veli raporuna eklenir. */
+export async function getCarryoverRows(sb: SupabaseClient, studentId: number, monthText: string): Promise<LessonRow[]> {
+  const { start } = monthRange(monthText);
+  const from = monthRange(CARRYOVER_FROM_MONTH).start;
+  if (start <= from) return [];
+  const { data, error } = await sb
+    .from("lessons")
+    .select("id,lesson_date,lesson_time,topic,fee,paid,group_id,students(name,school,subject)")
+    .eq("student_id", studentId)
+    .eq("paid", false)
+    .gte("lesson_date", from)
+    .lt("lesson_date", start)
+    .order("lesson_date")
+    .order("lesson_time");
+  if (error) throw error;
+  const rows: LessonRow[] = (data || []).map((r: any) => ({
+    row_type: "lesson",
+    row_id: r.id,
+    lesson_date: r.lesson_date,
+    lesson_time: r.lesson_time,
+    topic: r.topic || "",
+    fee: r.fee,
+    paid: false,
+    name: r.students?.name || "",
+    school: r.students?.school || "",
+    subject: r.students?.subject || "",
+    group_id: r.group_id ?? null,
+    group_with: null,
+  }));
+  await fillGroupPartners(sb, rows);
+  return rows;
+}
+
 /** Grup dersi satırlarına, aynı derse katılan diğer öğrencilerin adını
  *  ekler ("Demir ile"). Öğrenci filtresi açıkken partner satırları listede
  *  olmadığı için adlar ayrı bir sorguyla bulunur. */

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
-import { countLessons, markPaymentRequested, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
+import { countLessons, getCarryoverRows, markPaymentRequested, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
 import { exportCSV, exportPDF } from "@/lib/export";
 import { exportStudentImage } from "@/lib/studentImage";
 import { copyParentImage, downloadParentImage, parentGreetingName, renderParentImage, type Honorific } from "@/lib/parentImage";
@@ -122,10 +122,28 @@ export default function LessonsPage() {
 
   const [parentBusy, setParentBusy] = useState<"" | "download" | "copy">("");
 
+  // Veli raporuna eklenecek önceki aylardan kalan ödenmemiş dersler
+  // (Aralık 2026'dan itibaren). Dersler her yenilendiğinde tekrar okunur.
+  const [carry, setCarry] = useState<LessonRow[]>([]);
+  useEffect(() => {
+    if (!studentId) {
+      setCarry([]);
+      return;
+    }
+    let alive = true;
+    getCarryoverRows(sb, studentId, month)
+      .then((c) => alive && setCarry(c))
+      .catch(() => alive && setCarry([]));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studentId, month, rows]);
+
   // "Kopyala"nın üzerine gelince resmin önizlemesi açılır. Aynı veriler için
   // tekrar çizilmez; ay/öğrenci/hitap/dersler değişince yeniden üretilir.
   const previewKey = studentId
-    ? JSON.stringify([month, studentId, honorific, parentName, rows.map((r) => [r.row_type, r.row_id, r.lesson_date, r.lesson_time, r.fee, r.topic])])
+    ? JSON.stringify([month, studentId, honorific, parentName, rows.map((r) => [r.row_type, r.row_id, r.lesson_date, r.lesson_time, r.fee, r.topic]), carry.map((r) => [r.row_id, r.fee])])
     : "";
   const [preview, setPreview] = useState<{ key: string; url: string; blob: Blob } | null>(null);
   const copyBtnRef = useRef<HTMLDivElement>(null);
@@ -146,7 +164,7 @@ export default function LessonsPage() {
     if (preview?.key === previewKey) return;
     setPreviewErr("");
     try {
-      const blob = await renderParentImage({ rows, monthText: month, studentName, parentName, honorific });
+      const blob = await renderParentImage({ rows, monthText: month, studentName, parentName, honorific, carry });
       setPreview({ key: previewKey, url: URL.createObjectURL(blob), blob });
     } catch (e: any) {
       setPreviewErr(e?.message || "Önizleme oluşturulamadı");
@@ -155,7 +173,7 @@ export default function LessonsPage() {
   async function makeParentImage(kind: "download" | "copy") {
     if (!studentName || rows.length === 0) return;
     setParentBusy(kind);
-    const input = { rows, monthText: month, studentName, parentName, honorific };
+    const input = { rows, monthText: month, studentName, parentName, honorific, carry };
     try {
       if (kind === "copy") {
         await copyParentImage(input, preview?.key === previewKey ? preview.blob : undefined);
