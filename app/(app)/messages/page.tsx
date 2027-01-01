@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/client";
 import {
   getAllCarryoverRows,
   getIbans,
+  isValidIban,
+  normalizeIban,
   getLessonRows,
   getRequestedStudentIds,
   getStudents,
@@ -97,26 +99,42 @@ export default function MessagesPage() {
   const [version, setVersion] = useState(0);
   const previewRef = useRef<HTMLDivElement>(null);
 
-  // IBAN'lar (app_settings tablosu). null → tablo henüz oluşturulmamış.
-  const [ibans, setIbans] = useState<IbanSetting[] | null>([]);
-  const [ibanIdx, setIbanIdx] = useState(-1);
+  // IBAN'lar app_settings tablosundan okunur. Son seçilen IBAN, numarasıyla
+  // bu tarayıcıda hatırlanır (liste değişse de yanlış banka seçilmez).
+  const [ibans, setIbans] = useState<IbanSetting[]>([]);
+  const [ibanStatus, setIbanStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [ibanErr, setIbanErr] = useState("");
+  const [ibanNo, setIbanNo] = useState("");
   const [showSettings, setShowSettings] = useState(false);
-  useEffect(() => {
-    getIbans(sb).then((list) => {
-      setIbans(list);
-      try {
-        const saved = Number(localStorage.getItem("veli-iban") ?? "-1");
-        setIbanIdx(list && saved < list.length ? saved : -1);
-      } catch {}
-    });
-  }, [sb]);
-  function chooseIban(i: number) {
-    setIbanIdx(i);
+  async function loadIbans() {
+    setIbanStatus("loading");
+    setIbanErr("");
     try {
-      localStorage.setItem("veli-iban", String(i));
+      const list = await getIbans(sb);
+      setIbans(list);
+      setIbanStatus("ready");
+      let saved = "";
+      try {
+        saved = localStorage.getItem("veli-iban-no") || "";
+        localStorage.removeItem("veli-iban"); // eski (sıra numaralı) kayıt
+      } catch {}
+      setIbanNo(list.some((b) => b.iban === saved) ? saved : "");
+    } catch (e: any) {
+      setIbanStatus("error");
+      setIbanErr(e?.message || "bilinmeyen hata");
+    }
+  }
+  useEffect(() => {
+    loadIbans();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  function chooseIban(no: string) {
+    setIbanNo(no);
+    try {
+      localStorage.setItem("veli-iban-no", no);
     } catch {}
   }
-  const selectedIbans = ibans && ibanIdx >= 0 && ibans[ibanIdx] ? [ibans[ibanIdx]] : [];
+  const selectedIbans = ibans.filter((b) => b.iban === ibanNo).slice(0, 1);
 
   // ---- Liste verisi ----
   const loadSeq = useRef(0);
@@ -423,20 +441,33 @@ export default function MessagesPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-muted font-medium">IBAN</span>
-                  <div className="seg">
-                    <button className={ibanIdx < 0 ? "on" : ""} onClick={() => chooseIban(-1)}>
-                      Yok
-                    </button>
-                    {(ibans || []).map((b, i) => (
-                      <button key={i} className={ibanIdx === i ? "on" : ""} onClick={() => chooseIban(i)} title={formatIban(b.iban)}>
-                        {b.bank}
+                  {ibanStatus === "loading" ? (
+                    <span className="text-xs text-muted">Yükleniyor…</span>
+                  ) : ibanStatus === "error" ? (
+                    <span className="text-xs text-red-600">
+                      IBAN&apos;lar okunamadı.{" "}
+                      <button className="underline hover:text-red-700" onClick={loadIbans}>
+                        Tekrar dene
                       </button>
-                    ))}
-                  </div>
-                  {ibans && ibans.length === 0 && (
-                    <button className="text-xs text-indigo-600 hover:underline" onClick={() => setShowSettings(true)}>
-                      IBAN ekle
-                    </button>
+                    </span>
+                  ) : (
+                    <>
+                      <div className="seg">
+                        <button className={!ibanNo ? "on" : ""} onClick={() => chooseIban("")}>
+                          Yok
+                        </button>
+                        {ibans.map((b) => (
+                          <button key={b.iban} className={ibanNo === b.iban ? "on" : ""} onClick={() => chooseIban(b.iban)} title={`${b.holder} · ${formatIban(b.iban)}`}>
+                            {b.bank}
+                          </button>
+                        ))}
+                      </div>
+                      {ibans.length === 0 && (
+                        <button className="text-xs text-indigo-600 hover:underline" onClick={() => setShowSettings(true)}>
+                          IBAN ekle
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
                 {tab !== "report" && (
@@ -500,11 +531,15 @@ export default function MessagesPage() {
       {showSettings && (
         <IbanSettings
           initial={ibans}
+          status={ibanStatus}
+          loadError={ibanErr}
+          onRetry={loadIbans}
           onClose={() => setShowSettings(false)}
           onSave={async (list) => {
             await saveIbans(sb, list);
             setIbans(list);
-            if (ibanIdx >= list.length) chooseIban(-1);
+            setIbanStatus("ready");
+            if (!list.some((b) => b.iban === ibanNo)) chooseIban("");
           }}
         />
       )}
@@ -512,71 +547,108 @@ export default function MessagesPage() {
   );
 }
 
-function IbanSettings({ initial, onClose, onSave }: { initial: IbanSetting[] | null; onClose: () => void; onSave: (l: IbanSetting[]) => Promise<void> }) {
-  const [list, setList] = useState<IbanSetting[]>(initial && initial.length ? initial : [{ bank: "", holder: "", iban: "" }]);
+function IbanSettings({
+  initial,
+  status,
+  loadError,
+  onRetry,
+  onClose,
+  onSave,
+}: {
+  initial: IbanSetting[];
+  status: "loading" | "ready" | "error";
+  loadError: string;
+  onRetry: () => void;
+  onClose: () => void;
+  onSave: (l: IbanSetting[]) => Promise<void>;
+}) {
+  const empty = { bank: "", holder: "", iban: "" };
+  const [list, setList] = useState<IbanSetting[]>(initial.length ? initial.map((b) => ({ ...b, iban: formatIban(b.iban) })) : [empty]);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
-  const missingTable = initial === null;
+  // Liste pencere açıkken yüklenirse (ör. "Tekrar dene") alanları doldur
+  useEffect(() => {
+    if (status === "ready" && initial.length) setList(initial.map((b) => ({ ...b, iban: formatIban(b.iban) })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   function update(i: number, k: keyof IbanSetting, v: string) {
     setList((l) => l.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+    setErr("");
   }
   async function save() {
     const clean = list
-      .map((x) => ({ bank: x.bank.trim(), holder: x.holder.trim(), iban: x.iban.replace(/\s+/g, "").toUpperCase() }))
-      .filter((x) => x.bank || x.iban);
-    const bad = clean.find((x) => !x.bank || !/^TR\d{24}$/.test(x.iban));
-    if (bad) {
-      setErr("Her satırda banka adı ve TR ile başlayan 26 karakterlik IBAN olmalı.");
-      return;
+      .map((x) => ({ bank: x.bank.trim(), holder: x.holder.trim(), iban: normalizeIban(x.iban) }))
+      .filter((x) => x.bank || x.holder || x.iban);
+    for (const [i, x] of clean.entries()) {
+      if (!x.bank) return setErr(`${i + 1}. satırda banka adı boş.`);
+      if (!x.holder) return setErr(`${i + 1}. satırda hesap sahibi boş.`);
+      if (!isValidIban(x.iban)) return setErr(`${i + 1}. satırdaki IBAN geçersiz: TR ile başlamalı ve boşluklar hariç 26 karakter olmalı.`);
     }
+    if (new Set(clean.map((x) => x.iban)).size !== clean.length) return setErr("Aynı IBAN birden fazla kez girilmiş.");
     setSaving(true);
     setErr("");
     try {
       await onSave(clean);
       onClose();
     } catch (e: any) {
-      setErr("Kaydedilemedi: " + (e?.message || "bilinmeyen hata"));
+      setErr("Kaydedilemedi: " + (e?.message || "bilinmeyen hata") + ". Girdiklerin duruyor, tekrar deneyebilirsin.");
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={() => !saving && onClose()}>
       <div className="modal !max-w-[560px]" onClick={(e) => e.stopPropagation()}>
         <h3 className="text-lg font-semibold text-ink">IBAN ayarları</h3>
         <p className="text-xs text-muted mt-1 mb-4">Burada kaydettiğin IBAN&apos;lar mesaj ekranında seçilebilir. Telefonda ve bilgisayarda aynı görünür.</p>
-        {missingTable && (
-          <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            IBAN&apos;ları kaydetmek için Supabase&apos;de <b>app_settings</b> tablosunun oluşturulması gerekiyor (supabase/migration_app_settings.sql).
-          </div>
-        )}
-        <div className="space-y-3">
-          {list.map((b, i) => (
-            <div key={i} className="rounded-xl border border-slate-200 p-3 space-y-2">
-              <div className="flex gap-2">
-                <input className="input" placeholder="Banka (örn. Garanti BBVA)" value={b.bank} onChange={(e) => update(i, "bank", e.target.value)} />
-                <input className="input" placeholder="Alıcı adı" value={b.holder} onChange={(e) => update(i, "holder", e.target.value)} />
-              </div>
-              <div className="flex gap-2">
-                <input className="input font-mono" placeholder="TR00 0000 0000 0000 0000 0000 00" value={b.iban} onChange={(e) => update(i, "iban", e.target.value)} />
-                <button className="btn-danger shrink-0" onClick={() => setList((l) => l.filter((_, j) => j !== i))}>
-                  Sil
-                </button>
-              </div>
+        {status === "loading" ? (
+          <div className="py-10 text-center text-sm text-muted">IBAN&apos;lar yükleniyor…</div>
+        ) : status === "error" ? (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-700">
+            Kayıtlı IBAN&apos;lar okunamadı ({loadError}). Bağlantını kontrol edip tekrar dene.
+            <div className="mt-2">
+              <button className="btn" onClick={onRetry}>
+                Tekrar dene
+              </button>
             </div>
-          ))}
-        </div>
-        <button className="text-sm text-indigo-600 hover:underline mt-3" onClick={() => setList((l) => [...l, { bank: "", holder: "", iban: "" }])}>
-          + IBAN ekle
-        </button>
+          </div>
+        ) : (
+          <>
+            <div className="space-y-3">
+              {list.map((b, i) => (
+                <div key={i} className="rounded-xl border border-slate-200 p-3 space-y-2">
+                  <div className="flex gap-2">
+                    <input className="input" placeholder="Banka (örn. Garanti BBVA)" value={b.bank} onChange={(e) => update(i, "bank", e.target.value)} />
+                    <input className="input" placeholder="Hesap sahibi" value={b.holder} onChange={(e) => update(i, "holder", e.target.value)} />
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      className={`input font-mono ${b.iban && !isValidIban(b.iban) ? "!border-red-300" : ""}`}
+                      placeholder="TR00 0000 0000 0000 0000 0000 00"
+                      value={b.iban}
+                      onChange={(e) => update(i, "iban", e.target.value)}
+                      onBlur={() => isValidIban(b.iban) && update(i, "iban", formatIban(b.iban))}
+                    />
+                    <button className="btn-danger shrink-0" onClick={() => setList((l) => (l.length > 1 ? l.filter((_, j) => j !== i) : [empty]))}>
+                      Sil
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button className="text-sm text-indigo-600 hover:underline mt-3" onClick={() => setList((l) => [...l, empty])}>
+              + IBAN ekle
+            </button>
+          </>
+        )}
         {err && <p className="text-xs text-red-600 mt-3">{err}</p>}
         <div className="flex gap-2 mt-5">
-          <button className="btn-primary flex-1" onClick={save} disabled={saving || missingTable}>
+          <button className="btn-primary flex-1" onClick={save} disabled={saving || status !== "ready"}>
             {saving ? "Kaydediliyor…" : "Kaydet"}
           </button>
-          <button className="btn flex-1" onClick={onClose}>
+          <button className="btn flex-1" onClick={onClose} disabled={saving}>
             Vazgeç
           </button>
         </div>

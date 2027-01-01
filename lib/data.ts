@@ -1528,16 +1528,37 @@ export async function getRequestedStudentIds(sb: SupabaseClient, month: string):
 
 export type IbanSetting = { bank: string; holder: string; iban: string };
 
-/** Kayıtlı IBAN'lar (app_settings tablosu). Tablo yoksa null döner. */
-export async function getIbans(sb: SupabaseClient): Promise<IbanSetting[] | null> {
-  const { data, error } = await sb.from("app_settings").select("ibans").maybeSingle();
-  if (error) return null;
-  return Array.isArray(data?.ibans) ? (data!.ibans as IbanSetting[]) : [];
+/** IBAN'dan boşlukları atar ve büyük harfe çevirir. */
+export function normalizeIban(iban: string) {
+  return iban.replace(/\s+/g, "").toUpperCase();
 }
 
+/** Temel kontrol: TR ile başlar, toplam 26 karakter (TR + 24 rakam). */
+export function isValidIban(iban: string) {
+  return /^TR\d{24}$/.test(normalizeIban(iban));
+}
+
+/** Oturumdaki kullanıcının kayıtlı IBAN'ları (app_settings.ibans).
+ *  Satır yoksa boş dizi döner; okuma hatasında hata fırlatır. */
+export async function getIbans(sb: SupabaseClient): Promise<IbanSetting[]> {
+  const { data: u, error: authError } = await sb.auth.getUser();
+  if (authError) throw authError;
+  if (!u.user) throw new Error("Oturum bulunamadı, lütfen yeniden giriş yap");
+  const { data, error } = await sb.from("app_settings").select("ibans").eq("user_id", u.user.id).maybeSingle();
+  if (error) throw error;
+  const list = Array.isArray(data?.ibans) ? (data!.ibans as any[]) : [];
+  return list
+    .filter((x) => x && typeof x.iban === "string")
+    .map((x) => ({ bank: String(x.bank || ""), holder: String(x.holder || ""), iban: normalizeIban(x.iban) }));
+}
+
+/** IBAN listesini kaydeder (satır yoksa oluşturur, varsa ibans alanını günceller). */
 export async function saveIbans(sb: SupabaseClient, ibans: IbanSetting[]) {
-  const { data: u } = await sb.auth.getUser();
-  if (!u.user) throw new Error("Oturum bulunamadı");
-  const { error } = await sb.from("app_settings").upsert({ user_id: u.user.id, ibans, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  const { data: u, error: authError } = await sb.auth.getUser();
+  if (authError) throw authError;
+  if (!u.user) throw new Error("Oturum bulunamadı, lütfen yeniden giriş yap");
+  const { error } = await sb
+    .from("app_settings")
+    .upsert({ user_id: u.user.id, ibans, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
   if (error) throw error;
 }
