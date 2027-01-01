@@ -15,15 +15,18 @@ function prevMonthKey(key: string) {
   const d = new Date(y, m - 2, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
+/** Bu ayın borçlarının Dashboard'da listelenmeye başladığı gün. */
+const DUE_DAY = 25;
 const monthLabel = (key: string) => `${TR_MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
 
 export default function UnpaidLessonsPanel() {
   const sb = useMemo(() => createClient(), []);
   const thisMonth = monthKey();
   const lastMonth = prevMonthKey(thisMonth);
-  // Ödemeler genelde ay sonu / ay başında toplanıyor: ayın ilk 10 gününde
-  // varsayılan olarak GEÇEN ayın tahsilatı gösterilir, sonra bu ay.
-  const [month, setMonth] = useState(() => (new Date().getDate() <= 10 ? lastMonth : thisMonth));
+  // Ödemeler ayın 25'i civarında toplanmaya başlıyor: bu ayın borçları
+  // 25'inden itibaren listelenir; o güne kadar varsayılan sekme geçen aydır.
+  const dueOpen = new Date().getDate() >= DUE_DAY;
+  const [month, setMonth] = useState(() => (dueOpen ? thisMonth : lastMonth));
   const [data, setData] = useState<PaymentsOverview>(EMPTY);
   const [loading, setLoading] = useState(true);
 
@@ -60,6 +63,9 @@ export default function UnpaidLessonsPanel() {
     load();
   }
 
+  // Bu ayın borçları 25'inden önce gösterilmez
+  const hideDue = month === thisMonth && !dueOpen;
+
   return (
     <div className="card p-5">
       <div className="mb-4">
@@ -81,8 +87,8 @@ export default function UnpaidLessonsPanel() {
         <div className="mt-3 grid grid-cols-2 gap-2">
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
             <div className="text-[11px] text-muted">Ödenmeyen</div>
-            <div className="text-lg font-bold text-amber-600">{money(data.unpaidThisMonth)}</div>
-            {data.unpaidPast > 0 && <div className="text-[11px] text-muted">+ önceki aylardan {money(data.unpaidPast)}</div>}
+            <div className="text-lg font-bold text-amber-600">{hideDue ? "—" : money(data.unpaidThisMonth)}</div>
+            {!hideDue && data.unpaidPast > 0 && <div className="text-[11px] text-muted">+ önceki aylardan {money(data.unpaidPast)}</div>}
           </div>
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
             <div className="text-[11px] text-muted">Ödenen</div>
@@ -96,7 +102,11 @@ export default function UnpaidLessonsPanel() {
       ) : (
         <div className="flex flex-col gap-1.5 max-h-[420px] overflow-y-auto pr-1">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-600/80 mt-1 mb-0.5">Ödenmeyenler</div>
-          {data.unpaid.length === 0 ? (
+          {hideDue ? (
+            <p className="text-sm text-muted mb-2">
+              {TR_MONTHS[Number(thisMonth.slice(5, 7)) - 1]} ayının borçları ayın {DUE_DAY}&apos;inden itibaren burada listelenir.
+            </p>
+          ) : data.unpaid.length === 0 ? (
             <p className="text-sm text-muted mb-2">Ödenmemiş ders yok 🎉</p>
           ) : (
             data.unpaid.map((r) => (
@@ -107,7 +117,6 @@ export default function UnpaidLessonsPanel() {
                   <div className="text-[11px] text-muted">
                     {r.count} ders
                     {r.past > 0 && <span> · önceki aylardan {money(r.past)}</span>}
-                    {r.reportSent && <span className="text-sky-600"> · rapor gönderildi</span>}
                   </div>
                 </div>
                 <div className="text-sm font-semibold text-amber-600 shrink-0 whitespace-nowrap">{money(r.total)}</div>

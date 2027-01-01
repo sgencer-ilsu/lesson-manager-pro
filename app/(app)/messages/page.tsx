@@ -8,15 +8,13 @@ import {
   isValidIban,
   normalizeIban,
   getLessonRows,
-  getRequestedStudentIds,
   getStudents,
   getStudentsForMonth,
-  markPaymentRequested,
   saveIbans,
   type IbanSetting,
   type LessonRow,
 } from "@/lib/data";
-import { renderParentImage, parentImageFilename, parentGreetingName, type Honorific } from "@/lib/parentImage";
+import { renderParentImage, parentImageFilename, type Honorific } from "@/lib/parentImage";
 import { renderFeeNoticeImage, copyFeeNoticeImage, downloadBlob, formatIban } from "@/lib/feeNoticeImage";
 import { renderIbanCardImage } from "@/lib/ibanCardImage";
 import type { Student } from "@/lib/types";
@@ -24,7 +22,7 @@ import { money, monthKey } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
 
 type Tab = "report" | "change" | "new" | "iban";
-type Status = "todo" | "sent" | "paid";
+type Status = "todo" | "paid";
 
 type Entry = {
   student: Student;
@@ -46,10 +44,9 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "iban", label: "IBAN Kartı" },
 ];
 
-const STATUS_LABEL: Record<Status, string> = { todo: "Gönderilmedi", sent: "Gönderildi", paid: "Ödendi" };
+const STATUS_LABEL: Record<Status, string> = { todo: "Ödenmedi", paid: "Ödendi" };
 const STATUS_CLASS: Record<Status, string> = {
-  todo: "bg-slate-100 text-slate-500",
-  sent: "bg-amber-50 text-amber-700",
+  todo: "bg-amber-50 text-amber-700",
   paid: "bg-emerald-50 text-emerald-700",
 };
 
@@ -120,7 +117,7 @@ export default function MessagesPage() {
         saved = localStorage.getItem("veli-iban-no") || "";
         localStorage.removeItem("veli-iban"); // eski (sıra numaralı) kayıt
       } catch {}
-      setIbanNo(list.some((b) => b.iban === saved) ? saved : "");
+      setIbanNo(list.some((b) => b.iban === saved) ? saved : list[0]?.iban || "");
     } catch (e: any) {
       setIbanStatus("error");
       setIbanErr(e?.message || "bilinmeyen hata");
@@ -154,11 +151,10 @@ export default function MessagesPage() {
     try {
       let list: Entry[] = [];
       if (tab === "report") {
-        const [students, rows, carry, requested] = await Promise.all([
+        const [students, rows, carry] = await Promise.all([
           getStudents(sb),
           getLessonRows(sb, month, null, "Tümü", "Tümü"),
           getAllCarryoverRows(sb, month),
-          getRequestedStudentIds(sb, month),
         ]);
         for (const st of students) {
           const r = rows.filter((x) => x.student_id === st.id);
@@ -166,7 +162,7 @@ export default function MessagesPage() {
           const c = carry.filter((x) => x.student_id === st.id);
           const amount = [...r, ...c].reduce((a, x) => a + (x.fee || 0), 0);
           const allPaid = r.every((x) => x.paid) && c.length === 0;
-          const status: Status = allPaid ? "paid" : requested.has(st.id) ? "sent" : "todo";
+          const status: Status = allPaid ? "paid" : "todo";
           const parts = [`${r.length} ders`];
           if (c.length) parts.push(`+${c.length} önceki aydan`);
           if (r.some((x) => x.group_id)) parts.push("grup");
@@ -246,9 +242,9 @@ export default function MessagesPage() {
     if (!selected) return null;
     const st = selected.student;
     if (tab === "report") {
-      const input = { rows: selected.rows || [], carry: selected.carry || [], monthText: month, studentName: st.name, parentName: st.parent_name || "", honorific, ibans: selectedIbans };
+      const input = { rows: selected.rows || [], carry: selected.carry || [], monthText: month, studentName: st.name, parentName: st.parent_name || "", honorific };
       return {
-        key: JSON.stringify(["r", st.id, month, honorific, st.parent_name, selectedIbans, input.rows.map((r) => [r.row_id, r.fee, r.topic, r.lesson_date, r.lesson_time]), input.carry.map((r) => [r.row_id, r.fee])]),
+        key: JSON.stringify(["r", st.id, month, honorific, st.parent_name, input.rows.map((r) => [r.row_id, r.fee, r.topic, r.lesson_date, r.lesson_time]), input.carry.map((r) => [r.row_id, r.fee])]),
         filename: parentImageFilename(st.name, month),
         render: () => renderParentImage(input),
       };
@@ -256,7 +252,7 @@ export default function MessagesPage() {
     const o = parseFloat(oldFee) || 0;
     const n = parseFloat(newFee) || 0;
     if (!n || (tab === "change" && !o)) return null;
-    const input = { kind: tab === "new" ? ("new" as const) : ("change" as const), studentName: st.name, parentName: st.parent_name || "", honorific, monthText: month, oldFee: o, newFee: n, ibans: selectedIbans };
+    const input = { kind: tab === "new" ? ("new" as const) : ("change" as const), studentName: st.name, parentName: st.parent_name || "", honorific, monthText: month, oldFee: o, newFee: n };
     return {
       key: JSON.stringify(input),
       filename: `${safeName(st.name)}_${month}_${tab === "new" ? "Ders_Ucreti" : "Ucret_Bilgilendirme"}.png`,
@@ -290,21 +286,12 @@ export default function MessagesPage() {
   }, []);
   const ready = job && preview?.key === job.key ? preview.blob : null;
 
-  function afterSend() {
-    // Ay sonu raporu gönderildi → Dashboard'daki Ödemeler paneli için kaydedilir
-    if (tab !== "report" || !selected) return;
-    const id = selected.student.id;
-    markPaymentRequested(sb, id, month).catch(() => {});
-    setEntries((list) => list.map((e) => (e.student.id === id && e.status === "todo" ? { ...e, status: "sent" } : e)));
-  }
-
   async function copy() {
     if (!job) return;
     setBusy(true);
     try {
       await copyFeeNoticeImage(ready || job.render());
       setMsg("Görsel kopyalandı, WhatsApp'ta sohbete yapıştırabilirsin.");
-      afterSend();
     } catch (e: any) {
       setMsg("Kopyalanamadı: " + (e?.message || "bilinmeyen hata"));
     } finally {
@@ -317,20 +304,19 @@ export default function MessagesPage() {
     try {
       downloadBlob(ready || (await job.render()), job.filename);
       setMsg("Görsel indirildi.");
-      afterSend();
     } catch (e: any) {
       setMsg("İndirilemedi: " + (e?.message || "bilinmeyen hata"));
     } finally {
       setBusy(false);
     }
   }
+  // Kartın altına yapıştırılacak metin (alt alta: hesap sahibi, banka, IBAN)
+  const ibanPlain = selectedIbans.length ? [selectedIbans[0].holder, selectedIbans[0].bank, formatIban(selectedIbans[0].iban)].filter(Boolean).join("\n") : "";
   async function copyIban() {
-    if (!selectedIbans.length) return;
+    if (!ibanPlain) return;
     try {
-      // Alt alta: hesap sahibi, banka, IBAN
-      const b = selectedIbans[0];
-      await navigator.clipboard.writeText([b.holder, b.bank, formatIban(b.iban)].filter(Boolean).join("\n"));
-      setMsg(`${selectedIbans[0].bank} IBAN'ı metin olarak kopyalandı; görselin hemen ardından ayrı mesaj olarak yapıştır.`);
+      await navigator.clipboard.writeText(ibanPlain);
+      setMsg("IBAN metni kopyalandı; WhatsApp'ta kartın altına yapıştır.");
     } catch {
       setMsg("IBAN kopyalanamadı");
     }
@@ -341,12 +327,11 @@ export default function MessagesPage() {
   }
 
   const counts = useMemo(() => {
-    const c = { todo: 0, sent: 0, paid: 0 };
+    const c = { todo: 0, paid: 0 };
     entries.forEach((e) => e.status && c[e.status]++);
     return c;
   }, [entries]);
   const changedCount = entries.filter((e) => e.changed).length;
-  const greeting = selected ? parentGreetingName(selected.student.parent_name || "", honorific) : "";
 
   return (
     <div className="max-w-[1320px] space-y-5">
@@ -390,8 +375,8 @@ export default function MessagesPage() {
             <span className="text-sm text-muted">{loading ? "Yükleniyor…" : `${entries.length} öğrenci`}</span>
           </div>
           {tab === "report" && (
-            <div className="grid grid-cols-3 border-b border-slate-100 text-center">
-              {(["todo", "sent", "paid"] as Status[]).map((s) => (
+            <div className="grid grid-cols-2 border-b border-slate-100 text-center">
+              {(["todo", "paid"] as Status[]).map((s) => (
                 <div key={s} className="py-3">
                   <div className="text-[11px] text-muted">{STATUS_LABEL[s]}</div>
                   <div className="text-base font-bold text-ink">{counts[s]}</div>
@@ -460,7 +445,7 @@ export default function MessagesPage() {
                     ))}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className={`flex items-center gap-2 ${tab === "iban" ? "" : "hidden"}`}>
                   <span className="text-xs text-muted font-medium">IBAN</span>
                   {ibanStatus === "loading" ? (
                     <span className="text-xs text-muted">Yükleniyor…</span>
@@ -474,9 +459,6 @@ export default function MessagesPage() {
                   ) : (
                     <>
                       <div className="seg">
-                        <button className={!ibanNo ? "on" : ""} onClick={() => chooseIban("")}>
-                          Yok
-                        </button>
                         {ibans.map((b) => (
                           <button key={b.iban} className={ibanNo === b.iban ? "on" : ""} onClick={() => chooseIban(b.iban)} title={`${b.holder} · ${formatIban(b.iban)}`}>
                             {b.bank}
@@ -522,30 +504,31 @@ export default function MessagesPage() {
                 )}
               </div>
 
+              {tab === "iban" && ibanPlain && (
+                <div className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <div className="text-[11px] font-semibold text-muted tracking-wide mb-1">KARTIN ALTINA GİDECEK METİN</div>
+                  <pre className="text-sm text-ink font-sans whitespace-pre-wrap leading-6">{ibanPlain}</pre>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2 mt-4">
                 <button className="btn-primary min-w-[120px]" onClick={copy} disabled={!job || busy}>
-                  Kopyala
+                  {tab === "iban" ? "1 · Kartı kopyala" : "Kopyala"}
                 </button>
                 <button className="btn" onClick={download} disabled={!job || busy}>
                   İndir
                 </button>
-                <button className="btn" onClick={copyIban} disabled={!selectedIbans.length} title={selectedIbans.length ? "IBAN'ı düz metin olarak kopyalar" : "Önce bir IBAN seç"}>
-                  IBAN&apos;ı kopyala
-                </button>
+                {tab === "iban" && (
+                  <button className="btn" onClick={copyIban} disabled={!ibanPlain}>
+                    2 · Metni kopyala
+                  </button>
+                )}
                 <span className="flex-1" />
                 <button className={`btn ${tab === "iban" ? "hidden" : ""}`} onClick={next} disabled={idx < 0 || idx >= entries.length - 1}>
                   Sonraki öğrenci →
                 </button>
               </div>
-              <p className="text-xs text-muted mt-3">
-                {msg ||
-                  (tab === "iban"
-                    ? "Önce kartı kopyalayıp gönder, sonra \"IBAN'ı kopyala\" ile IBAN'ı ayrı mesaj olarak yapıştır; veli o mesaja uzun basıp kopyalayabilir."
-                    : greeting
-                    ? `Hitap: "${greeting}"`
-                    : "Öğrenci kartında Veli Adı boş; görsel \"Merhaba\" ile başlar.") +
-                    (tab === "report" ? " · Kopyalayınca ya da indirince \"Gönderildi\" olarak işaretlenir." : tab === "iban" ? "" : " · Bu ekran sadece görsel hazırlar, kayıtlı ücretleri değiştirmez.")}
-              </p>
+              {msg && <p className="text-xs text-muted mt-3">{msg}</p>}
             </>
           )}
         </div>
@@ -562,7 +545,7 @@ export default function MessagesPage() {
             await saveIbans(sb, list);
             setIbans(list);
             setIbanStatus("ready");
-            if (!list.some((b) => b.iban === ibanNo)) chooseIban("");
+            if (!list.some((b) => b.iban === ibanNo)) chooseIban(list[0]?.iban || "");
           }}
         />
       )}

@@ -138,7 +138,7 @@ export async function renderIbanCardImage(ibans: IbanInfo[]): Promise<Blob> {
   ctx.stroke();
   ctx.fillStyle = "#92400e";
   ctx.font = `400 15px ${FONT}`;
-  ctx.fillText("IBAN'ı kopyalamak için bir sonraki mesaja uzun basıp “Kopyala”yı seçebilirsiniz.", cx + 18, hintY + 32);
+  ctx.fillText("IBAN'ı kopyalamak için alttaki metne uzun basıp “Kopyala”yı seçebilirsiniz.", cx + 18, hintY + 32);
 
   return await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Resim oluşturulamadı"))), "image/png")
