@@ -25,9 +25,7 @@ export async function renderIbanCardImage(ibans: IbanInfo[]): Promise<Blob> {
   const introY = pillY + 28 + 40;
   const boxY = introY + 26;
   const boxesH = ibans.length * BOX_H + (ibans.length - 1) * GAP;
-  const hintY = boxY + boxesH + 24;
-  const HINT_H = 52;
-  const cardH = hintY + HINT_H + 30 - OUTER;
+  const cardH = boxY + boxesH + 36 - OUTER;
   const H = cardH + 2 * OUTER;
 
   const canvas = document.createElement("canvas");
@@ -129,16 +127,6 @@ export async function renderIbanCardImage(ibans: IbanInfo[]): Promise<Blob> {
       gx += ctx.measureText(g).width + 14;
     }
   });
-
-  // Kopyalama ipucu
-  ctx.fillStyle = "#fffbeb";
-  roundRect(ctx, cx, hintY, cw, HINT_H, 14);
-  ctx.fill();
-  ctx.strokeStyle = "#fde68a";
-  ctx.stroke();
-  ctx.fillStyle = "#92400e";
-  ctx.font = `400 15px ${FONT}`;
-  ctx.fillText("IBAN'ı kopyalamak için alttaki metne uzun basıp “Kopyala”yı seçebilirsiniz.", cx + 18, hintY + 32);
 
   return await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Resim oluşturulamadı"))), "image/png")
