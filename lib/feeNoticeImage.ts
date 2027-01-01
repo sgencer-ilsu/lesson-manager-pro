@@ -73,8 +73,8 @@ export function feeNoticeTexts({ parentName, honorific, monthText, newFee, kind 
     body:
       kind === "new"
         ? `${firstName(studentName) ? firstName(studentName) + " ile başlayacağımız derslerde" : "Derslerimizde"} 90 dakikalık özel ders ücretim ${tl(newFee)}'dir. Ödemeler her ayın sonunda, o ay yapılan dersler üzerinden alınır.`
-        : `${monthName} ${y} ve sonrası için 90 dakikalık özel ders ücretimi ${tl(newFee)} olarak güncelledim.`,
-    closing: kind === "new" ? "Birlikte güzel bir çalışma dönemi dilerim." : "Anlayışınız için teşekkür eder, iyi seneler dilerim.",
+        : `${monthName} ${y} itibarıyla 90 dakikalık özel ders ücretim ${tl(newFee)} olacaktır.`,
+    closing: kind === "new" ? "Birlikte güzel bir çalışma dönemi dilerim." : m === 1 ? "Bilgilerinize sunar, iyi seneler dilerim." : "Bilgilerinize sunar, iyi günler dilerim.",
     fromLabel: `${monthName} ${yearAblative(y)} İTİBAREN`.toLocaleUpperCase("tr-TR"),
     pill: (kind === "new" ? `DERS ÜCRETİ · ${monthName} ${y}` : `ÜCRET BİLGİLENDİRMESİ · ${monthName} ${y}`).toLocaleUpperCase("tr-TR"),
   };
@@ -101,8 +101,9 @@ export async function renderFeeNoticeImage(input: FeeNoticeInput): Promise<Blob>
   const bodyY = greetY + LINE_H + 10;
   const boxY = bodyY + bodyLines.length * LINE_H + 22;
   const BOX_H = 104;
+  const isNew = input.kind === "new";
   const noteY = boxY + BOX_H + 30;
-  const closingY = noteY + 40;
+  const closingY = isNew ? noteY + 40 : boxY + BOX_H + 44;
   const ibans = input.ibans || [];
   const IBAN_ROW = 58;
   const ibanY = closingY + closingLines.length * LINE_H + 10;
@@ -200,12 +201,16 @@ export async function renderFeeNoticeImage(input: FeeNoticeInput): Promise<Blob>
   ctx.textAlign = "left";
   ctx.fillStyle = "#94a3b8";
   ctx.font = `700 26px ${FONT}`;
-  ctx.fillText(money(input.oldFee), cx + 26, boxY + 76);
+  ctx.fillText(money(input.oldFee), cx + 26, boxY + 78);
   // ok
-  ctx.fillStyle = "#7c3aed";
-  ctx.font = `700 28px ${FONT}`;
+  ctx.fillStyle = "#ede9fe";
+  ctx.beginPath();
+  ctx.arc(cx + cw / 2, boxY + BOX_H / 2, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#6d28d9";
+  ctx.font = `700 20px ${FONT}`;
   ctx.textAlign = "center";
-  ctx.fillText("→", cx + cw / 2, boxY + 66);
+  ctx.fillText("→", cx + cw / 2, boxY + BOX_H / 2 + 7);
   // yeni ücret: üst banttaki mor/lacivert
   const ng = ctx.createLinearGradient(cx + cw - 220, 0, cx + cw - 26, 0);
   ng.addColorStop(0, "#4f46e5");
@@ -216,10 +221,12 @@ export async function renderFeeNoticeImage(input: FeeNoticeInput): Promise<Blob>
   ctx.fillText(money(input.newFee), cx + cw - 26, boxY + 80);
   }
 
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#475569";
-  ctx.font = `400 14px ${FONT}`;
-  ctx.fillText("90 dakikalık ders başına", cx + cw / 2, noteY);
+  if (isNew) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#475569";
+    ctx.font = `400 14px ${FONT}`;
+    ctx.fillText("90 dakikalık ders başına", cx + cw / 2, noteY);
+  }
   ctx.textAlign = "left";
 
   // Kapanış
