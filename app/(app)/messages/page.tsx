@@ -17,12 +17,13 @@ import {
   type LessonRow,
 } from "@/lib/data";
 import { renderParentImage, parentImageFilename, parentGreetingName, type Honorific } from "@/lib/parentImage";
-import { renderFeeNoticeImage, copyFeeNoticeImage, downloadBlob, formatIban, ibanText } from "@/lib/feeNoticeImage";
+import { renderFeeNoticeImage, copyFeeNoticeImage, downloadBlob, formatIban } from "@/lib/feeNoticeImage";
+import { renderIbanCardImage } from "@/lib/ibanCardImage";
 import type { Student } from "@/lib/types";
 import { money, monthKey } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
 
-type Tab = "report" | "change" | "new";
+type Tab = "report" | "change" | "new" | "iban";
 type Status = "todo" | "sent" | "paid";
 
 type Entry = {
@@ -42,6 +43,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "report", label: "Ay Sonu Raporu" },
   { key: "change", label: "Ücret Değişikliği" },
   { key: "new", label: "Yeni Öğrenci" },
+  { key: "iban", label: "IBAN Kartı" },
 ];
 
 const STATUS_LABEL: Record<Status, string> = { todo: "Gönderilmedi", sent: "Gönderildi", paid: "Ödendi" };
@@ -140,6 +142,13 @@ export default function MessagesPage() {
   const loadSeq = useRef(0);
   async function load() {
     const seq = ++loadSeq.current;
+    if (tab === "iban") {
+      // IBAN kartı öğrenciye bağlı değil
+      setEntries([]);
+      setSelectedId(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setLoadErr("");
     try {
@@ -224,6 +233,16 @@ export default function MessagesPage() {
   // ---- Görsel ----
   type Job = { key: string; filename: string; render: () => Promise<Blob> };
   const job: Job | null = useMemo(() => {
+    if (tab === "iban") {
+      // Kartta yalnızca seçilen IBAN yer alır
+      if (!selectedIbans.length) return null;
+      const list = selectedIbans;
+      return {
+        key: JSON.stringify(["iban", list]),
+        filename: `IBAN_${safeName(list[0].bank)}.png`,
+        render: () => renderIbanCardImage(list),
+      };
+    }
     if (!selected) return null;
     const st = selected.student;
     if (tab === "report") {
@@ -308,8 +327,9 @@ export default function MessagesPage() {
   async function copyIban() {
     if (!selectedIbans.length) return;
     try {
-      await navigator.clipboard.writeText(ibanText(selectedIbans));
-      setMsg("IBAN metin olarak kopyalandı; görselin ardından ayrı mesaj olarak yapıştır, veli uzun basıp kopyalayabilir.");
+      // Sadece IBAN: veli uzun basıp kopyaladığında araya banka adı/isim karışmaz
+      await navigator.clipboard.writeText(formatIban(selectedIbans[0].iban));
+      setMsg(`${selectedIbans[0].bank} IBAN'ı metin olarak kopyalandı; görselin hemen ardından ayrı mesaj olarak yapıştır.`);
     } catch {
       setMsg("IBAN kopyalanamadı");
     }
@@ -335,7 +355,7 @@ export default function MessagesPage() {
           <p className="text-sm text-muted mt-1">Rapor, ücret ve ödeme bilgisini hazırla; kopyalayıp WhatsApp&apos;a yapıştır.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 [&_button]:whitespace-nowrap">
-          <MonthPicker value={month} onChange={setMonth} />
+          {tab !== "iban" && <MonthPicker value={month} onChange={setMonth} />}
           <button className="btn" onClick={() => setShowSettings(true)}>
             IBAN ayarları
           </button>
@@ -361,9 +381,9 @@ export default function MessagesPage() {
         ))}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[360px_1fr] items-start">
+      <div className={`grid gap-5 items-start ${tab === "iban" ? "max-w-[860px]" : "lg:grid-cols-[360px_1fr]"}`}>
         {/* Öğrenci listesi */}
-        <div className="card overflow-hidden">
+        <div className={`card overflow-hidden ${tab === "iban" ? "hidden" : ""}`}>
           <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
             <h2 className="text-[15px] font-semibold text-ink">Öğrenciler</h2>
             <span className="text-sm text-muted">{loading ? "Yükleniyor…" : `${entries.length} öğrenci`}</span>
@@ -424,12 +444,12 @@ export default function MessagesPage() {
 
         {/* Önizleme ve işlemler */}
         <div className="card p-5 scroll-mt-4" ref={previewRef}>
-          {!selected ? (
+          {!selected && tab !== "iban" ? (
             <div className="h-[320px] flex items-center justify-center text-sm text-muted">Soldan bir öğrenci seç.</div>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mb-4">
-                <div className="flex items-center gap-2">
+                <div className={`flex items-center gap-2 ${tab === "iban" ? "hidden" : ""}`}>
                   <span className="text-xs text-muted font-medium">Hitap</span>
                   <div className="seg">
                     {(["Hanım", "Bey"] as Honorific[]).map((h) => (
@@ -470,7 +490,7 @@ export default function MessagesPage() {
                     </>
                   )}
                 </div>
-                {tab !== "report" && (
+                {(tab === "change" || tab === "new") && (
                   <div className="flex items-center gap-2">
                     {tab === "change" && (
                       <>
@@ -496,7 +516,7 @@ export default function MessagesPage() {
                   <img src={preview.url} alt="Görsel önizlemesi" className="w-full max-w-[600px] h-auto self-start rounded-lg" />
                 ) : (
                   <div className="self-center text-sm text-muted text-center px-6">
-                    {previewErr || (job ? "Hazırlanıyor…" : tab === "change" ? "Önizleme için şu anki ve yeni ücreti gir." : "Önizleme için ücreti gir.")}
+                    {previewErr || (job ? "Hazırlanıyor…" : tab === "iban" ? (ibans.length ? "Kartta gösterilecek IBAN'ı seç." : "Önce IBAN ayarları'ndan bir IBAN ekle.") : tab === "change" ? "Önizleme için şu anki ve yeni ücreti gir." : "Önizleme için ücreti gir.")}
                   </div>
                 )}
               </div>
@@ -512,16 +532,18 @@ export default function MessagesPage() {
                   IBAN&apos;ı kopyala
                 </button>
                 <span className="flex-1" />
-                <button className="btn" onClick={next} disabled={idx < 0 || idx >= entries.length - 1}>
+                <button className={`btn ${tab === "iban" ? "hidden" : ""}`} onClick={next} disabled={idx < 0 || idx >= entries.length - 1}>
                   Sonraki öğrenci →
                 </button>
               </div>
               <p className="text-xs text-muted mt-3">
                 {msg ||
-                  (greeting
+                  (tab === "iban"
+                    ? "Önce kartı kopyalayıp gönder, sonra \"IBAN'ı kopyala\" ile IBAN'ı ayrı mesaj olarak yapıştır; veli o mesaja uzun basıp kopyalayabilir."
+                    : greeting
                     ? `Hitap: "${greeting}"`
                     : "Öğrenci kartında Veli Adı boş; görsel \"Merhaba\" ile başlar.") +
-                    (tab !== "report" ? " · Bu ekran sadece görsel hazırlar, kayıtlı ücretleri değiştirmez." : " · Kopyalayınca ya da indirince \"Gönderildi\" olarak işaretlenir.")}
+                    (tab === "report" ? " · Kopyalayınca ya da indirince \"Gönderildi\" olarak işaretlenir." : tab === "iban" ? "" : " · Bu ekran sadece görsel hazırlar, kayıtlı ücretleri değiştirmez.")}
               </p>
             </>
           )}
