@@ -1,31 +1,48 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getPaymentsOverview, markUnpaidRowPaid, type PaymentsOverview, type UnpaidStudentRow } from "@/lib/data";
-import { money } from "@/lib/utils";
+import { money, monthKey, TR_MONTHS } from "@/lib/utils";
 
 const EMPTY: PaymentsOverview = { unpaid: [], paid: [], unpaidThisMonth: 0, unpaidPast: 0, paidThisMonth: 0 };
 
 /** Dashboard ödemeler paneli: üstte ödenmeyenler, altta ödeyenler (alfabetik).
  *  "Ödenmeyen" toplamı "Alınmayan" kartına, "Ödenen" toplamı "Alınan"
  *  kartına eşittir (bu ay). */
+function prevMonthKey(key: string) {
+  const [y, m] = key.split("-").map(Number);
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+const monthLabel = (key: string) => `${TR_MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
+
 export default function UnpaidLessonsPanel() {
   const sb = useMemo(() => createClient(), []);
+  const thisMonth = monthKey();
+  const lastMonth = prevMonthKey(thisMonth);
+  // Ödemeler genelde ay sonu / ay başında toplanıyor: ayın ilk 10 gününde
+  // varsayılan olarak GEÇEN ayın tahsilatı gösterilir, sonra bu ay.
+  const [month, setMonth] = useState(() => (new Date().getDate() <= 10 ? lastMonth : thisMonth));
   const [data, setData] = useState<PaymentsOverview>(EMPTY);
   const [loading, setLoading] = useState(true);
 
-  async function load() {
-    setData(await getPaymentsOverview(sb));
+  const monthRef = useRef(month);
+  monthRef.current = month;
+  async function load(m = monthRef.current) {
+    const d = await getPaymentsOverview(sb, m);
+    if (m !== monthRef.current) return; // sekme değiştiyse eski sonucu gösterme
+    setData(d);
     setLoading(false);
   }
 
   useEffect(() => {
-    load();
-    const interval = setInterval(load, 60000);
+    setLoading(true);
+    load(month);
+    const interval = setInterval(() => load(month), 60000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [month]);
 
   async function markPaid(row: UnpaidStudentRow) {
     // Optimistic: ödenmeyenlerden çıkar; tam doğru rakamlar yeniden yüklenince gelir
@@ -46,8 +63,21 @@ export default function UnpaidLessonsPanel() {
   return (
     <div className="card p-5">
       <div className="mb-4">
-        <h2 className="text-base font-bold text-white">Ödemeler</h2>
-        <p className="text-xs text-muted mt-0.5">bu ay · öğrenci bazında, alfabetik</p>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-bold text-white">Ödemeler</h2>
+          <div className="flex rounded-lg border border-[#1f2a40] bg-[#101828] p-0.5 text-xs font-semibold">
+            {[lastMonth, thisMonth].map((m) => (
+              <button
+                key={m}
+                onClick={() => setMonth(m)}
+                className={`px-3 py-1 rounded-md ${month === m ? "bg-[#26364f] text-white" : "text-muted hover:text-white"}`}
+              >
+                {TR_MONTHS[Number(m.slice(5, 7)) - 1]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="text-xs text-muted mt-0.5">{monthLabel(month)} · öğrenci bazında, alfabetik</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <div className="rounded-lg border border-[#1f2a40] bg-[#101828] px-3 py-2">
             <div className="text-[11px] text-muted">Ödenmeyen</div>
@@ -84,7 +114,7 @@ export default function UnpaidLessonsPanel() {
                 <button
                   onClick={() => markPaid(r)}
                   className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-900/40 text-emerald-300 hover:brightness-110 shrink-0 whitespace-nowrap"
-                  title="Bu öğrencinin listedeki tüm ödenmemiş derslerini ödendi olarak işaretle"
+                  title={`${monthLabel(month)} ve önceki aylardan kalan ödenmemiş derslerini ödendi yap (sonraki aylara dokunmaz)`}
                 >
                   Ödendi
                 </button>
@@ -94,7 +124,7 @@ export default function UnpaidLessonsPanel() {
 
           <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300/80 mt-3 mb-0.5">Ödeyenler</div>
           {data.paid.length === 0 ? (
-            <p className="text-sm text-muted">Bu ay henüz ödeme yok.</p>
+            <p className="text-sm text-muted">{monthLabel(month)} için henüz ödeme yok.</p>
           ) : (
             data.paid.map((r) => (
               <div key={`p-${r.student_id}`} className="flex items-center gap-3 rounded-lg border border-[#1f2a40] bg-[#101828]/60 px-3 py-2">

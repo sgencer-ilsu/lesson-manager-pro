@@ -506,9 +506,12 @@ export async function getStudentEarningsRanking(sb: SupabaseClient, monthText: s
  *  Bu ayın rakamları üstteki kartlarla AYNI tanımla hesaplanır (yapılmış
  *  dersler + henüz yapılmamış planlı dersler), böylece "Ödenmeyen" =
  *  "Alınmayan" ve "Ödenen" = "Alınan" olur. Önceki aylardan kalan
- *  ödenmemiş dersler de ödenmeyen listesinde ayrıca gösterilir. */
-export async function getPaymentsOverview(sb: SupabaseClient): Promise<PaymentsOverview> {
-  const currentMonthKey = monthKey();
+ *  ödenmemiş dersler de ödenmeyen listesinde ayrıca gösterilir.
+ *  monthText verilirse o ay esas alınır (ay başında geçen ayın tahsilatını
+ *  görmek için). "Ödendi" yalnız o ayın ve öncesinin kayıtlarını kapatır,
+ *  sonraki ayların derslerine dokunmaz. */
+export async function getPaymentsOverview(sb: SupabaseClient, monthText: string = monthKey()): Promise<PaymentsOverview> {
+  const currentMonthKey = monthText;
   const { start, end } = monthRange(currentMonthKey);
   const cols = "id, student_id, fee, paid, students(name, color)";
 
