@@ -921,46 +921,105 @@ async function capSeriesBefore(sb: SupabaseClient, ev: CalendarEvent): Promise<s
   return master?.recurrence_end ?? null;
 }
 
-async function propagateRecurringChange(
-  sb: SupabaseClient,
-  ev: CalendarEvent,
-  changes: { date: string; time: string; fee?: number; topic?: string; studentId?: number },
-  scope: RecurringScope,
-  originalEnd: string | null
-) {
-  if (scope === "one") return;
+type FutureChange = { originalEnd: string | null; rows: { id: number; lesson_date: string }[] };
+
+/** "Bu ve sonraki dersler" işleminin hazırlığı. Arkaplan üretim işi
+ *  (ensureRecurringInstances) işlem sürerken seriyi yarım haliyle görürse
+ *  eski güne yeniden ders ekliyor (taşınan seri hem eski hem yeni günde
+ *  görünüyor) ya da henüz taşınmamış dersleri siliyordu. Bunu önlemek için
+ *  satırlara dokunmadan ÖNCE:
+ *  - Düzenlenen ders serinin çapasıysa seri geçici olarak duraklatılır
+ *    (recurring=false → üretim işi bu seriyi atlar).
+ *  - Değilse, taşınacak dersler TEK istekte düzenlenen derse bağlanır
+ *    (artık eski serinin parçası değiller), sonra eski seri bu tarihten
+ *    önceki güne kadar sınırlanır. */
+async function beginFutureChange(sb: SupabaseClient, ev: CalendarEvent): Promise<FutureChange> {
   const masterId = ev.parent_plan_id || ev.plan_id;
-  if (!masterId) return;
-
-  const oldWeekday = (new Date(`${ev.lesson_date}T00:00:00`).getDay() + 6) % 7;
-  const newWeekday = (new Date(`${changes.date}T00:00:00`).getDay() + 6) % 7;
-  const dayShift = newWeekday - oldWeekday; // gün farkı, aynı hafta içinde kaydırma
-
-  const extra: Record<string, any> = { lesson_time: changes.time, weekday: newWeekday };
-  if (changes.fee !== undefined) extra.fee = changes.fee;
-  if (changes.topic !== undefined) extra.note = changes.topic;
-  if (changes.studentId !== undefined) extra.student_id = changes.studentId;
-
-  const { data: rows } = await sb
+  if (!masterId || !ev.plan_id) return { originalEnd: null, rows: [] };
+  const { data: master } = await sb.from("planned").select("recurrence_end").eq("id", masterId).maybeSingle();
+  const { data } = await sb
     .from("planned")
     .select("id, lesson_date")
     .or(`id.eq.${masterId},parent_plan_id.eq.${masterId}`)
     .eq("status", "planned")
     .gte("lesson_date", ev.lesson_date);
+  const rows = ((data || []) as { id: number; lesson_date: string }[]).filter((r) => r.id !== ev.plan_id);
 
-  for (const r of rows || []) {
-    if (r.id === ev.plan_id) continue; // bu satır zaten ayrıca güncellendi
-    const shiftedDate = dayShift === 0 ? r.lesson_date : toISODate(addDays(new Date(`${r.lesson_date}T00:00:00`), dayShift));
-    await sb.from("planned").update({ ...extra, lesson_date: shiftedDate, parent_plan_id: ev.plan_id }).eq("id", r.id);
+  if (masterId === ev.plan_id) {
+    await sb.from("planned").update({ recurring: false }).eq("id", ev.plan_id);
+  } else {
+    if (rows.length) await sb.from("planned").update({ parent_plan_id: ev.plan_id }).in("id", rows.map((r) => r.id));
+    // Düzenlenen dersin kendisi de eski seriden ayrılır (yoksa sınırlanan
+    // eski serinin "fazlalık" temizliği onu silebilir).
+    await sb.from("planned").update({ parent_plan_id: null }).eq("id", ev.plan_id);
+    await capSeriesBefore(sb, ev);
+  }
+  return { originalEnd: master?.recurrence_end ?? null, rows };
+}
+
+async function propagateRecurringChange(
+  sb: SupabaseClient,
+  ev: CalendarEvent,
+  changes: { date: string; time: string; fee?: number; topic?: string; studentId?: number },
+  scope: RecurringScope,
+  prep: FutureChange | null
+) {
+  if (scope === "one" || !prep || !ev.plan_id) return;
+
+  const oldWeekday = (new Date(`${ev.lesson_date}T00:00:00`).getDay() + 6) % 7;
+  const newWeekday = (new Date(`${changes.date}T00:00:00`).getDay() + 6) % 7;
+  const dayShift = newWeekday - oldWeekday; // gün farkı, aynı hafta içinde kaydırma
+
+  const extra: Record<string, any> = { lesson_time: changes.time, weekday: newWeekday, parent_plan_id: ev.plan_id };
+  if (changes.fee !== undefined) extra.fee = changes.fee;
+  if (changes.topic !== undefined) extra.note = changes.topic;
+  if (changes.studentId !== undefined) extra.student_id = changes.studentId;
+
+  const ids = prep.rows.map((r) => r.id);
+  if (dayShift === 0) {
+    // Gün değişmiyor: hepsi tek istekte güncellenir.
+    if (ids.length) await sb.from("planned").update(extra).in("id", ids);
+  } else {
+    // Her satırın tarihi farklı; istekler aynı anda gönderilir (tek tek
+    // beklemek işlemi saniyelerce uzatıyordu).
+    const results = await Promise.all(
+      prep.rows.map((r) =>
+        sb
+          .from("planned")
+          .update({ ...extra, lesson_date: toISODate(addDays(new Date(`${r.lesson_date}T00:00:00`), dayShift)) })
+          .eq("id", r.id)
+      )
+    );
+    const failed = results.find((x) => x.error);
+    if (failed?.error) throw failed.error;
   }
 
-  // (Eski seri, capSeriesBefore ile en başta zaten sınırlandı.)
-  // Düzenlenen ders, bu tarihten itibaren serinin yeni deseni olur.
+  // İşlem sırasında üretim işi yine de eski desene (eski gün + eski saat)
+  // ders eklediyse temizle: bizim taşıdıklarımız dışında, bu seriye bağlı,
+  // henüz yapılmamış ve eski desendeki satırlar.
+  if (dayShift !== 0 || changes.time !== ev.lesson_time) {
+    const { data: leftovers } = await sb
+      .from("planned")
+      .select("id, lesson_date")
+      .eq("parent_plan_id", ev.plan_id)
+      .eq("status", "planned")
+      .is("materialized_lesson_id", null)
+      .eq("lesson_time", ev.lesson_time)
+      .gte("lesson_date", ev.lesson_date);
+    const moved = new Set(ids);
+    const stray = (leftovers || []).filter(
+      (r: any) => !moved.has(r.id) && (new Date(`${r.lesson_date}T00:00:00`).getDay() + 6) % 7 === oldWeekday
+    );
+    if (stray.length) await sb.from("planned").delete().in("id", stray.map((r: any) => r.id));
+  }
+
+  // Düzenlenen ders, bu tarihten itibaren serinin yeni deseni olur
+  // (duraklatılan seri de burada yeniden açılır).
   await sb.from("planned").update({
     recurring: true,
     parent_plan_id: null,
     weekday: newWeekday,
-    recurrence_end: originalEnd,
+    recurrence_end: prep.originalEnd,
   }).eq("id", ev.plan_id);
 }
 
@@ -1066,7 +1125,7 @@ export async function saveEvent(
     return;
   }
 
-  const originalEnd = scope === "future" ? await capSeriesBefore(sb, ev) : null;
+  const prep = scope === "future" ? await beginFutureChange(sb, ev) : null;
 
   if (ev.lesson_id) {
     await sb
@@ -1077,7 +1136,15 @@ export async function saveEvent(
   if (ev.plan_id) {
     await sb
       .from("planned")
-      .update({ student_id: updated.studentId, lesson_date: updated.date, lesson_time: updated.time, fee: updated.fee, note: updated.topic })
+      .update({
+        student_id: updated.studentId,
+        lesson_date: updated.date,
+        lesson_time: updated.time,
+        fee: updated.fee,
+        note: updated.topic,
+        // Seri taşınıyorsa gün bilgisi de hemen güncellenir (eski günle kalırsa üretim işi eski güne ders ekler)
+        ...(scope === "future" ? { weekday: (new Date(`${updated.date}T00:00:00`).getDay() + 6) % 7 } : {}),
+      })
       .eq("id", ev.plan_id);
     if (scope === "one") await leaveTombstone(sb, ev, updated.date);
   }
@@ -1086,7 +1153,7 @@ export async function saveEvent(
     ev,
     { date: updated.date, time: updated.time, fee: updated.fee, topic: updated.topic, studentId: updated.studentId },
     scope,
-    originalEnd
+    prep
   );
 }
 
@@ -1166,7 +1233,7 @@ export async function moveCalendarItem(sb: SupabaseClient, ev: CalendarEvent, ne
     return;
   }
 
-  const originalEnd = scope === "future" ? await capSeriesBefore(sb, ev) : null;
+  const prep = scope === "future" ? await beginFutureChange(sb, ev) : null;
 
   const weekday = (new Date(`${newDate}T00:00:00`).getDay() + 6) % 7;
   const isFuture = new Date(`${newDate}T${newTime}:00`) > new Date();
@@ -1191,7 +1258,7 @@ export async function moveCalendarItem(sb: SupabaseClient, ev: CalendarEvent, ne
     }
   }
 
-  await propagateRecurringChange(sb, ev, { date: newDate, time: newTime }, scope, originalEnd);
+  await propagateRecurringChange(sb, ev, { date: newDate, time: newTime }, scope, prep);
 }
 
 // ============ DERSLER / RAPORLAR listesi ============
