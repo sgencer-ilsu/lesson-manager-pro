@@ -160,8 +160,10 @@ export default function MessagesPage() {
           const r = rows.filter((x) => x.student_id === st.id);
           if (!r.length) continue;
           const c = carry.filter((x) => x.student_id === st.id);
-          const amount = [...r, ...c].reduce((a, x) => a + (x.fee || 0), 0);
           const allPaid = r.every((x) => x.paid) && c.length === 0;
+          // Bir kısmı önceden ödenmişse listede yalnızca kalan borç görünür (raporla aynı)
+          const mixed = r.some((x) => x.paid) && !r.every((x) => x.paid);
+          const amount = [...r.filter((x) => !(mixed && x.paid)), ...c].reduce((a, x) => a + (x.fee || 0), 0);
           const status: Status = allPaid ? "paid" : "todo";
           const parts = [`${r.length} ders`];
           if (c.length) parts.push(`+${c.length} önceki aydan`);
@@ -244,7 +246,7 @@ export default function MessagesPage() {
     if (tab === "report") {
       const input = { rows: selected.rows || [], carry: selected.carry || [], monthText: month, studentName: st.name, parentName: st.parent_name || "", honorific };
       return {
-        key: JSON.stringify(["r", st.id, month, honorific, st.parent_name, input.rows.map((r) => [r.row_id, r.fee, r.topic, r.lesson_date, r.lesson_time]), input.carry.map((r) => [r.row_id, r.fee])]),
+        key: JSON.stringify(["r", st.id, month, honorific, st.parent_name, input.rows.map((r) => [r.row_id, r.fee, r.topic, r.lesson_date, r.lesson_time, r.paid]), input.carry.map((r) => [r.row_id, r.fee])]),
         filename: parentImageFilename(st.name, month),
         render: () => renderParentImage(input),
       };

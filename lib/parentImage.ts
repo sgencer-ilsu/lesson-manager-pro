@@ -182,8 +182,15 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   const [y, m] = monthText.split("-").map(Number);
   const monthName = TR_MONTHS[m - 1] || monthText;
   const sorted = [...rows].sort((a, b) => (a.lesson_date + a.lesson_time).localeCompare(b.lesson_date + b.lesson_time));
-  const total = sorted.reduce((a, r) => a + (r.fee || 0), 0);
-  const fees = Array.from(new Set(sorted.map((r) => r.fee || 0)));
+  // Ayın derslerinden bir kısmı önceden ödenmişse (ör. geçen ay ödenip bu aya
+  // ertelenen ders) o dersler "Ödendi" olarak gösterilir ve toplama katılmaz.
+  // Derslerin HEPSİ ödenmişse rapor olağan haliyle (tam tutarla) çizilir.
+  const prepaidCount = sorted.filter((r) => r.paid).length;
+  const mixed = prepaidCount > 0 && prepaidCount < sorted.length;
+  const isPrepaid = (r: LessonRow) => mixed && r.paid;
+  const due = sorted.filter((r) => !isPrepaid(r));
+  const total = due.reduce((a, r) => a + (r.fee || 0), 0);
+  const fees = Array.from(new Set(due.map((r) => r.fee || 0)));
   const subjects = Array.from(new Set(sorted.map((r) => r.subject).filter(Boolean)));
   const firstName = studentName.trim().split(/\s+/)[0] || studentName;
   const carrySorted = [...carry].sort((a, b) => (a.lesson_date + a.lesson_time).localeCompare(b.lesson_date + b.lesson_time));
@@ -368,11 +375,21 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
       ctx.fillText(t, colTopic + 9, base - 1);
     }
 
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#1e293b";
-    ctx.font = `400 15px ${FONT}`;
-    ctx.fillText(money(r.fee || 0), colFeeRight, base);
-    ctx.textAlign = "left";
+    if (isPrepaid(r)) {
+      ctx.font = `700 13px ${FONT}`;
+      const pw = ctx.measureText("Ödendi").width + 20;
+      ctx.fillStyle = "#dcfce7";
+      roundRect(ctx, colFeeRight - pw, ry + 11, pw, 24, 12);
+      ctx.fill();
+      ctx.fillStyle = "#15803d";
+      ctx.fillText("Ödendi", colFeeRight - pw + 10, base - 1);
+    } else {
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#1e293b";
+      ctx.font = `400 15px ${FONT}`;
+      ctx.fillText(money(r.fee || 0), colFeeRight, base);
+      ctx.textAlign = "left";
+    }
 
     ctx.fillStyle = "#f1f5f9";
     ctx.fillRect(cx, ry + ROW_H - 1, cw, 1);
@@ -402,7 +419,9 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   ctx.fill();
   ctx.strokeStyle = "#bbf7d0";
   ctx.stroke();
-  const breakdown = fees.length === 1 ? `${sorted.length} ders × ${money(fees[0])}` : `${sorted.length} ders`;
+  const breakdown =
+    (fees.length === 1 ? `${due.length} ders × ${money(fees[0])}` : `${due.length} ders`) +
+    (mixed ? ` · ${prepaidCount} ders daha önce ödendi` : "");
   ctx.fillStyle = "#166534";
   ctx.font = `400 15px ${FONT}`;
   if (carrySorted.length) {
