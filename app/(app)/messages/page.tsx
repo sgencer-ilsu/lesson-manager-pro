@@ -327,8 +327,9 @@ export default function MessagesPage() {
   async function copyIban() {
     if (!selectedIbans.length) return;
     try {
-      // Sadece IBAN: veli uzun basıp kopyaladığında araya banka adı/isim karışmaz
-      await navigator.clipboard.writeText(formatIban(selectedIbans[0].iban));
+      // Alt alta: hesap sahibi, banka, IBAN
+      const b = selectedIbans[0];
+      await navigator.clipboard.writeText([b.holder, b.bank, formatIban(b.iban)].filter(Boolean).join("\n"));
       setMsg(`${selectedIbans[0].bank} IBAN'ı metin olarak kopyalandı; görselin hemen ardından ayrı mesaj olarak yapıştır.`);
     } catch {
       setMsg("IBAN kopyalanamadı");
