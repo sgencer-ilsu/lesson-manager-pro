@@ -14,7 +14,7 @@ import MonthPicker from "@/components/MonthPicker";
 function StatChip({ label, value, tone }: { label: string; value: string; tone?: "emerald" | "amber" | "red" }) {
   const valueColor = tone === "emerald" ? "text-emerald-600" : tone === "amber" ? "text-amber-600" : tone === "red" ? "text-red-600" : "text-ink";
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 min-w-[110px]">
+    <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 min-w-[110px] shadow-sm">
       <div className="text-[11px] text-muted font-medium">{label}</div>
       <div className={`text-base font-bold ${valueColor}`}>{value}</div>
     </div>

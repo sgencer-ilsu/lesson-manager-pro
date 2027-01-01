@@ -85,54 +85,42 @@ export default function SidebarAgenda() {
   const todayISOForCompare = toISODate(now);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
+  const totalUpcoming = groups.filter((g) => g.dateISO >= todayISOForCompare).reduce((a, g) => a + g.events.length, 0);
+
   return (
     <div className="flex-1 min-h-0 flex flex-col mt-4 border-t border-slate-200 pt-3">
-      <div className="text-[11px] font-semibold text-muted tracking-wide px-2 mb-1">DERS AKIŞI</div>
-      <div ref={scrollAreaRef} className="flex-1 min-h-0 overflow-y-auto px-1">
+      <div className="flex items-center justify-between px-2 mb-2">
+        <span className="text-[11px] font-semibold text-muted tracking-wide">DERS AKIŞI</span>
+        {!loading && groups.length > 0 && <span className="text-[10px] font-medium text-slate-400">Kalan {totalUpcoming} ders</span>}
+      </div>
+      <div ref={scrollAreaRef} className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-slate-200 bg-white">
         {loading ? (
-          <p className="text-xs text-muted px-2 py-3">Yükleniyor…</p>
+          <p className="text-xs text-muted px-3 py-3">Yükleniyor…</p>
         ) : groups.length === 0 ? (
-          <p className="text-xs text-muted px-2 py-3">Görünen ders yok.</p>
+          <p className="text-xs text-muted px-3 py-3">Görünen ders yok.</p>
         ) : (
           groups.map((g) => {
-            // Bugünden önceki tüm günler tamamen soluk gösterilir.
-            // Bugünün kendisi ise saat bazında bölünür: geçmiş saatler soluk, gelecek saatler canlı.
+            // Bugünden önceki günler soluk; bugünde biten dersler soluk, süren ders vurgulu.
             const isPastDay = g.dateISO < todayISOForCompare;
-            const pastEvents = isPastDay
-              ? g.events
-              : g.isToday
-              ? g.events.filter((ev) => timeToMinutes(ev.lesson_time) + DURATION_MIN <= nowMinutes)
-              : [];
-            const upcomingEvents = isPastDay
-              ? []
-              : g.isToday
-              ? g.events.filter((ev) => timeToMinutes(ev.lesson_time) + DURATION_MIN > nowMinutes)
-              : g.events;
-
             return (
-              <div key={g.dateISO} ref={g.isToday ? todayRef : undefined}>
-                <div className="flex gap-2.5 px-2 py-2.5">
-                  <div className="shrink-0 w-10 flex flex-col items-center text-center">
-                    <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-bold ${
-                        g.isToday ? "bg-accent text-white" : "text-slate-500"
-                      }`}
-                    >
-                      {g.day}
-                    </div>
-                    <div className="text-[9px] text-muted font-semibold tracking-wide mt-1 leading-tight whitespace-nowrap">{g.month}</div>
-                    <div className="text-[9px] text-muted/70 leading-tight whitespace-nowrap">{g.weekday}</div>
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1.5 pt-0.5">
-                    {pastEvents.map((ev, i) => (
-                      <EventRow key={`past-${i}`} ev={ev} dim />
-                    ))}
-                    {upcomingEvents.map((ev, i) => (
-                      <EventRow key={`up-${i}`} ev={ev} />
-                    ))}
-                  </div>
+              <div key={g.dateISO} ref={g.isToday ? todayRef : undefined} className="scroll-mt-0">
+                {/* Gün başlığı (tablo grup satırı) */}
+                <div
+                  className={`sticky top-0 z-[1] flex items-center justify-between px-3 py-1.5 border-b border-slate-200 text-[11px] ${
+                    g.isToday ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-600"
+                  } ${isPastDay ? "opacity-60" : ""}`}
+                >
+                  <span className="font-semibold">
+                    {g.day} {g.month} <span className={`font-normal ${g.isToday ? "text-indigo-100" : "text-slate-400"}`}>· {g.weekday}</span>
+                  </span>
+                  <span className={`font-medium ${g.isToday ? "text-indigo-100" : "text-slate-400"}`}>{g.isToday ? "Bugün · " : ""}{g.events.length} ders</span>
                 </div>
-                <div className="border-b border-slate-200" />
+                {g.events.map((ev, i) => {
+                  const startMin = timeToMinutes(ev.lesson_time);
+                  const ended = isPastDay || (g.isToday && startMin + DURATION_MIN <= nowMinutes);
+                  const live = g.isToday && startMin <= nowMinutes && nowMinutes < startMin + DURATION_MIN;
+                  return <EventRow key={i} ev={ev} dim={ended} live={live} />;
+                })}
               </div>
             );
           })
@@ -142,16 +130,20 @@ export default function SidebarAgenda() {
   );
 }
 
-function EventRow({ ev, dim = false }: { ev: CalendarEvent; dim?: boolean }) {
+function EventRow({ ev, dim = false, live = false }: { ev: CalendarEvent; dim?: boolean; live?: boolean }) {
   return (
-    <div className={`flex items-start gap-1.5 text-[12px] ${dim ? "opacity-[0.42]" : ""}`}>
-      <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: ev.color }} />
-      <div className="min-w-0">
-        <div className="text-slate-500">
-          {ev.lesson_time} – {addMinutesToTime(ev.lesson_time, DURATION_MIN)}
-        </div>
-        <div className="text-slate-700 font-medium truncate">{ev.student_name}</div>
-      </div>
+    <div
+      className={`flex items-center gap-2 px-3 py-[7px] border-b border-slate-100 text-[12px] ${live ? "bg-indigo-50" : ""} ${dim ? "opacity-[0.45]" : ""}`}
+      title={`${ev.lesson_time} – ${addMinutesToTime(ev.lesson_time, DURATION_MIN)} · ${ev.student_name}`}
+    >
+      <span className="w-[34px] shrink-0 tabular-nums font-semibold text-slate-700">{ev.lesson_time}</span>
+      <span className="w-[3px] self-stretch rounded-full shrink-0" style={{ background: ev.color }} />
+      <span className="flex-1 min-w-0 truncate font-medium text-slate-800">{ev.student_name}</span>
+      {live ? (
+        <span className="shrink-0 text-[9px] font-bold text-indigo-600 tracking-wide">ŞİMDİ</span>
+      ) : (
+        <span className="shrink-0 tabular-nums text-[10px] text-slate-400">{addMinutesToTime(ev.lesson_time, DURATION_MIN)}</span>
+      )}
     </div>
   );
 }
