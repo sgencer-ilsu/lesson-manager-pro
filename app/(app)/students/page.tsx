@@ -6,6 +6,7 @@ import { getStudents, addStudent, updateStudentField, getStudentsForMonth, setMo
 import type { Student } from "@/lib/types";
 import { monthKey as currentMonthKey } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
+import FeeNoticeDialog from "@/components/FeeNoticeDialog";
 
 const EMPTY = { name: "", school: "", subject: "", fee: "", parent_name: "", phone: "", email: "" };
 
@@ -19,6 +20,8 @@ export default function StudentsPage() {
   const [form, setForm] = useState(EMPTY);
   const [formActive, setFormActive] = useState(true);
   const [saving, setSaving] = useState(false);
+  // Ücret bilgilendirme resmi penceresi (sadece görsel, kayıtları değiştirmez)
+  const [noticeFor, setNoticeFor] = useState<Student | null>(null);
 
   async function load(m: string) {
     setStudents(await getStudentsForMonth(sb, m));
@@ -152,16 +155,25 @@ export default function StudentsPage() {
                   <EditableCell value={s.phone} onSave={(v) => saveField(s, "phone", v)} />
                 </td>
                 <td>
-                  <button
-                    onClick={() => toggleActive(s)}
-                    className={`text-xs font-semibold px-2 py-1 rounded-full transition-colors ${
-                      s.active
-                        ? "bg-emerald-900/40 text-emerald-300 hover:bg-emerald-900/60"
-                        : "bg-[#1d2c4a] text-[#8b98b3] hover:bg-[#263450]"
-                    }`}
-                  >
-                    {s.active ? "Aktif" : "Pasif"}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => toggleActive(s)}
+                      className={`text-xs font-semibold px-2 py-1 rounded-full transition-colors ${
+                        s.active
+                          ? "bg-emerald-900/40 text-emerald-300 hover:bg-emerald-900/60"
+                          : "bg-[#1d2c4a] text-[#8b98b3] hover:bg-[#263450]"
+                      }`}
+                    >
+                      {s.active ? "Aktif" : "Pasif"}
+                    </button>
+                    <button
+                      onClick={() => setNoticeFor(s)}
+                      className="text-xs font-semibold px-2 py-1 rounded-full bg-indigo-900/40 text-indigo-300 hover:bg-indigo-900/60 whitespace-nowrap"
+                      title="Veliye ücret güncellemesi bilgilendirme resmi hazırla (kayıtları değiştirmez)"
+                    >
+                      Ücret mesajı
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -214,6 +226,8 @@ export default function StudentsPage() {
       </div>
 
       {/* Modal */}
+      {noticeFor && <FeeNoticeDialog student={noticeFor} defaultMonth={month} onClose={() => setNoticeFor(null)} />}
+
       {showModal && (
         <div
           className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-4 px-4 md:items-center md:pt-0"
