@@ -86,7 +86,7 @@ export default function SidebarAgenda() {
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col mt-4 border-t border-[#1a2338] pt-3">
+    <div className="flex-1 min-h-0 flex flex-col mt-4 border-t border-slate-200 pt-3">
       <div className="text-[11px] font-semibold text-muted tracking-wide px-2 mb-1">DERS AKIŞI</div>
       <div ref={scrollAreaRef} className="flex-1 min-h-0 overflow-y-auto px-1">
         {loading ? (
@@ -115,7 +115,7 @@ export default function SidebarAgenda() {
                   <div className="shrink-0 w-10 flex flex-col items-center text-center">
                     <div
                       className={`w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-bold ${
-                        g.isToday ? "bg-accent text-white" : "text-[#8b98b3]"
+                        g.isToday ? "bg-accent text-white" : "text-slate-500"
                       }`}
                     >
                       {g.day}
@@ -132,7 +132,7 @@ export default function SidebarAgenda() {
                     ))}
                   </div>
                 </div>
-                <div className="border-b border-[#161f34]" />
+                <div className="border-b border-slate-200" />
               </div>
             );
           })
@@ -147,10 +147,10 @@ function EventRow({ ev, dim = false }: { ev: CalendarEvent; dim?: boolean }) {
     <div className={`flex items-start gap-1.5 text-[12px] ${dim ? "opacity-[0.42]" : ""}`}>
       <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: ev.color }} />
       <div className="min-w-0">
-        <div className="text-[#8b98b3]">
+        <div className="text-slate-500">
           {ev.lesson_time} – {addMinutesToTime(ev.lesson_time, DURATION_MIN)}
         </div>
-        <div className="text-[#dbe2ee] font-medium truncate">{ev.student_name}</div>
+        <div className="text-slate-700 font-medium truncate">{ev.student_name}</div>
       </div>
     </div>
   );

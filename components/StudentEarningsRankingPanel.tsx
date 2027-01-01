@@ -32,12 +32,12 @@ export default function StudentEarningsRankingPanel() {
     <div className="card p-5">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="text-base font-bold text-white">Öğrenci Kazanç Sıralaması</h2>
+          <h2 className="text-base font-bold text-ink">Öğrenci Kazanç Sıralaması</h2>
           <p className="text-xs text-muted mt-0.5">{monthLabel} · bu ay planlanan tüm derslere göre, en çok kazandırandan en aza</p>
         </div>
         <div className="text-right">
           <div className="text-[11px] text-muted">Toplam</div>
-          <div className="text-lg font-bold text-emerald-300">{money(grandTotal)}</div>
+          <div className="text-lg font-bold text-emerald-600 whitespace-nowrap">{money(grandTotal)}</div>
         </div>
       </div>
 
@@ -56,12 +56,12 @@ export default function StudentEarningsRankingPanel() {
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
-                      <span className="text-sm font-semibold text-white truncate">{r.student_name}</span>
+                      <span className="text-sm font-semibold text-ink truncate">{r.student_name}</span>
                       <span className="text-[11px] text-muted shrink-0">({r.count} ders)</span>
                     </div>
-                    <span className="text-sm font-bold text-emerald-300 shrink-0">{money(r.total)}</span>
+                    <span className="text-sm font-bold text-emerald-600 shrink-0">{money(r.total)}</span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-[#101828] overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-white overflow-hidden">
                     <div className="h-full rounded-full" style={{ width: `${pct}%`, background: r.color }} />
                   </div>
                 </div>

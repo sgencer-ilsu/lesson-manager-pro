@@ -59,7 +59,7 @@ export default function CalendarPage() {
   return (
     <div className="max-w-[1200px]">
       <div className="flex items-center justify-between mb-3">
-        <h1 className="text-xl font-bold text-white md:text-2xl">Takvim</h1>
+        <h1 className="text-xl font-bold text-ink md:text-2xl">Takvim</h1>
         <button className="btn-primary text-sm px-4 py-2" onClick={() => setShowNew(true)}>
           + Yeni Ders
         </button>
@@ -82,7 +82,7 @@ export default function CalendarPage() {
         >
           ›
         </button>
-        <span className="flex-1 text-center text-sm font-semibold text-white">
+        <span className="flex-1 text-center text-sm font-semibold text-ink">
           {formatTitle(viewStart, visibleDays)}
           {lessonCount !== null && (
             <span className="ml-1.5 font-normal text-muted">({lessonCount} ders)</span>

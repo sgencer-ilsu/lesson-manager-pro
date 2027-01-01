@@ -91,6 +91,64 @@ function groupLabel(r: LessonRow) {
   return names.length > 1 ? `Grup dersi (${names.join("-")})` : "Grup dersi";
 }
 
+export type IbanInfo = { bank: string; holder: string; iban: string };
+
+/** IBAN'ı 4'lü gruplar halinde yazar. */
+export function formatIban(iban: string) {
+  return iban.replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
+}
+
+/** Velinin uzun basıp kopyalayabileceği düz metin. */
+export function ibanText(ibans: IbanInfo[]) {
+  return ibans.map((b) => `${b.bank} · ${b.holder}\n${formatIban(b.iban)}`).join("\n\n");
+}
+
+
+/** Kartın altına ödeme bilgileri bölümü (ince çizgiyle ayrılmış açık gri alan). */
+export function drawIbanBlock(
+  ctx: CanvasRenderingContext2D,
+  ibans: IbanInfo[],
+  cardX: number,
+  y: number,
+  cardW: number,
+  cx: number,
+  cw: number,
+  row = 58
+) {
+  ctx.save();
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cardX, y + 0.5);
+  ctx.lineTo(cardX + cardW, y + 0.5);
+  ctx.stroke();
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#64748b";
+  ctx.font = `700 12px ${FONT}`;
+  ctx.fillText("ÖDEME BİLGİLERİ", cx, y + 34);
+  ibans.forEach((b, i) => {
+    const ry = y + 50 + i * row;
+    ctx.fillStyle = "#f8fafc";
+    roundRect(ctx, cx, ry, cw, row - 10, 12);
+    ctx.fill();
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.stroke();
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `700 15px ${FONT}`;
+    ctx.fillText(b.bank, cx + 18, ry + 20);
+    ctx.fillStyle = "#64748b";
+    ctx.font = `400 13px ${FONT}`;
+    ctx.fillText(b.holder, cx + 18, ry + 38);
+    ctx.fillStyle = "#4338ca";
+    ctx.font = `700 17px ${FONT}`;
+    ctx.textAlign = "right";
+    ctx.fillText(formatIban(b.iban), cx + cw - 18, ry + 30);
+    ctx.textAlign = "left";
+  });
+  ctx.restore();
+}
+
+
 export type Honorific = "Hanım" | "Bey";
 
 /** "Sema Demir" + Hanım → "Sema Hanım"; "İlker Yıldız" + Bey → "İlker Bey".
@@ -111,12 +169,14 @@ export type ParentImageInput = {
   honorific: Honorific;
   /** Önceki aylardan kalan, hâlâ ödenmemiş dersler (ayrı bölümde gösterilir) */
   carry?: LessonRow[];
+  /** Görselin altına eklenecek ödeme bilgileri (boşsa eklenmez). */
+  ibans?: IbanInfo[];
 };
 
 /** Ay adının "-den/-dan" hâli: "Aralık'tan", "Nisan'dan", "Eylül'den". */
 const MONTH_ABLATIVE = ["Ocak'tan", "Şubat'tan", "Mart'tan", "Nisan'dan", "Mayıs'tan", "Haziran'dan", "Temmuz'dan", "Ağustos'tan", "Eylül'den", "Ekim'den", "Kasım'dan", "Aralık'tan"];
 
-export async function renderParentImage({ rows, monthText, studentName, parentName, honorific, carry = [] }: ParentImageInput): Promise<Blob> {
+export async function renderParentImage({ rows, monthText, studentName, parentName, honorific, carry = [], ibans = [] }: ParentImageInput): Promise<Blob> {
   await loadFonts();
 
   const [y, m] = monthText.split("-").map(Number);
@@ -165,7 +225,10 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   const totalY = tableY + tableH + (carrySorted.length ? 18 + carryH : 0) + 22;
   const TOTAL_H = carrySorted.length ? 112 : 78;
   const signY = totalY + TOTAL_H + 40;
-  const cardH = signY + 62 - OUTER;
+  const IBAN_ROW = 58;
+  const ibanY = signY + 52;
+  const ibanH = ibans.length ? 52 + ibans.length * IBAN_ROW + 14 : 0;
+  const cardH = (ibans.length ? ibanY + ibanH : signY + 62) - OUTER;
   const H = cardH + 2 * OUTER;
 
   const canvas = document.createElement("canvas");
@@ -366,6 +429,8 @@ export async function renderParentImage({ rows, monthText, studentName, parentNa
   ctx.fillStyle = "#0f172a";
   ctx.font = `700 16px ${FONT}`;
   ctx.fillText(TUTOR_NAME, cx, signY + 26);
+
+  if (ibans.length) drawIbanBlock(ctx, ibans, cardX, ibanY, cardW, cx, cw, IBAN_ROW);
 
   return await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Resim oluşturulamadı"))), "image/png")

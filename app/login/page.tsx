@@ -35,15 +35,15 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-purple-600 text-white font-black text-xl mb-4">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white font-black text-xl mb-4">
             SG
           </div>
-          <h1 className="text-xl font-bold text-white">S.GENCER DERS TAKİP</h1>
+          <h1 className="text-xl font-bold text-ink">S.GENCER DERS TAKİP</h1>
           <p className="text-sm text-muted mt-1">Ders programını ve gelirini tek yerden yönet</p>
         </div>
 
         <form onSubmit={handleSubmit} className="card p-6 space-y-4">
-          <h2 className="text-sm font-semibold text-white">Giriş Yap</h2>
+          <h2 className="text-sm font-semibold text-ink">Giriş Yap</h2>
 
           <div>
             <label className="block text-xs text-muted mb-1">E-posta</label>
@@ -69,7 +69,7 @@ export default function LoginPage() {
             />
           </div>
 
-          {error && <p className="text-sm text-red-400">{error}</p>}
+          {error && <p className="text-sm text-red-600">{error}</p>}
 
           <button type="submit" disabled={loading} className="btn-primary w-full">
             {loading ? "Bekleyin…" : "Giriş Yap"}
@@ -80,8 +80,8 @@ export default function LoginPage() {
           Bu, kişisel kullanım için özel bir uygulamadır; yeni kayıt alınmamaktadır.
         </p>
         <p className="text-xs text-muted text-center mt-3 space-x-3">
-          <Link href="/privacy" className="hover:text-white underline">Gizlilik Politikası</Link>
-          <Link href="/terms" className="hover:text-white underline">Kullanım Koşulları</Link>
+          <Link href="/privacy" className="hover:text-ink underline">Gizlilik Politikası</Link>
+          <Link href="/terms" className="hover:text-ink underline">Kullanım Koşulları</Link>
         </p>
       </div>
     </div>

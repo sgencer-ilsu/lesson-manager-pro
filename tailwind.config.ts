@@ -5,12 +5,13 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        bg: "#0f172a",
-        panel: "#111827",
-        panel2: "#172033",
-        line: "#26364f",
-        accent: "#2563eb",
-        muted: "#94a3b8",
+        bg: "#f6f7fb",
+        panel: "#ffffff",
+        panel2: "#f8fafc",
+        line: "#e6e9ef",
+        accent: "#4f46e5",
+        muted: "#64748b",
+        ink: "#0f172a",
       },
     },
   },

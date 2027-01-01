@@ -1,6 +1,7 @@
 import { money, TR_MONTHS } from "./utils";
 import { TUTOR_NAME, TUTOR_TITLE, TUTOR_PHONE } from "./export";
-import { loadFonts, roundRect, parentGreetingName, type Honorific } from "./parentImage";
+import { loadFonts, roundRect, parentGreetingName, drawIbanBlock, type Honorific, type IbanInfo } from "./parentImage";
+export { formatIban, ibanText, type IbanInfo } from "./parentImage";
 
 // Veliye WhatsApp'tan gönderilecek ücret güncelleme bilgilendirme resmi.
 // YALNIZCA görseldir: öğrencinin kayıtlı ücretini veya ders kayıtlarını
@@ -19,6 +20,11 @@ export type FeeNoticeInput = {
   monthText: string; // YYYY-MM: yeni ücretin geçerli olduğu ilk ay
   oldFee: number;
   newFee: number;
+  /** "change": ücret değişikliği (eski → yeni). "new": yeni öğrenciye ücret bildirimi. */
+  kind?: "change" | "new";
+  studentName?: string;
+  /** Görselin altına eklenecek ödeme bilgileri (boşsa eklenmez). */
+  ibans?: IbanInfo[];
 };
 
 /** Yılın "-den/-dan" eki: 2027'den, 2026'dan, 2030'dan, 2033'ten. */
@@ -52,7 +58,11 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
   return lines;
 }
 
-export function feeNoticeTexts({ parentName, honorific, monthText, newFee }: FeeNoticeInput) {
+function firstName(full?: string) {
+  return (full || "").trim().split(/\s+/)[0] || "";
+}
+
+export function feeNoticeTexts({ parentName, honorific, monthText, newFee, kind = "change", studentName }: FeeNoticeInput) {
   const [y, m] = monthText.split("-").map(Number);
   const monthName = TR_MONTHS[m - 1] || monthText;
   const who = parentGreetingName(parentName, honorific);
@@ -60,10 +70,13 @@ export function feeNoticeTexts({ parentName, honorific, monthText, newFee }: Fee
     monthName,
     year: y,
     greeting: who ? `${who} merhaba,` : "Merhaba,",
-    body: `${monthName} ${y} ve sonrası için 90 dakikalık özel ders ücretimi ${tl(newFee)} olarak güncelledim.`,
-    closing: "Anlayışınız için teşekkür eder, iyi seneler dilerim.",
+    body:
+      kind === "new"
+        ? `${firstName(studentName) ? firstName(studentName) + " ile başlayacağımız derslerde" : "Derslerimizde"} 90 dakikalık özel ders ücretim ${tl(newFee)}'dir. Ödemeler her ayın sonunda, o ay yapılan dersler üzerinden alınır.`
+        : `${monthName} ${y} ve sonrası için 90 dakikalık özel ders ücretimi ${tl(newFee)} olarak güncelledim.`,
+    closing: kind === "new" ? "Birlikte güzel bir çalışma dönemi dilerim." : "Anlayışınız için teşekkür eder, iyi seneler dilerim.",
     fromLabel: `${monthName} ${yearAblative(y)} İTİBAREN`.toLocaleUpperCase("tr-TR"),
-    pill: `ÜCRET BİLGİLENDİRMESİ · ${monthName} ${y}`.toLocaleUpperCase("tr-TR"),
+    pill: (kind === "new" ? `DERS ÜCRETİ · ${monthName} ${y}` : `ÜCRET BİLGİLENDİRMESİ · ${monthName} ${y}`).toLocaleUpperCase("tr-TR"),
   };
 }
 
@@ -90,7 +103,11 @@ export async function renderFeeNoticeImage(input: FeeNoticeInput): Promise<Blob>
   const BOX_H = 104;
   const noteY = boxY + BOX_H + 30;
   const closingY = noteY + 40;
-  const cardH = closingY + closingLines.length * LINE_H + 24 - OUTER;
+  const ibans = input.ibans || [];
+  const IBAN_ROW = 58;
+  const ibanY = closingY + closingLines.length * LINE_H + 10;
+  const ibanH = ibans.length ? 52 + ibans.length * IBAN_ROW + 14 : 0;
+  const cardH = (ibans.length ? ibanY + ibanH : closingY + closingLines.length * LINE_H + 24) - OUTER;
   const H = cardH + 2 * OUTER;
 
   const canvas = document.createElement("canvas");
@@ -160,6 +177,21 @@ export async function renderFeeNoticeImage(input: FeeNoticeInput): Promise<Blob>
   ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 1;
   ctx.stroke();
+  if (input.kind === "new") {
+    ctx.fillStyle = "#64748b";
+    ctx.font = `700 12px ${FONT}`;
+    ctx.fillText("DERS ÜCRETİ", cx + 26, boxY + 38);
+    ctx.fillStyle = "#475569";
+    ctx.font = `400 15px ${FONT}`;
+    ctx.fillText(`${t.monthName} ${yearAblative(t.year)} itibaren`, cx + 26, boxY + 72);
+    const g = ctx.createLinearGradient(cx + cw - 220, 0, cx + cw - 26, 0);
+    g.addColorStop(0, "#4f46e5");
+    g.addColorStop(1, "#7c3aed");
+    ctx.fillStyle = g;
+    ctx.font = `700 34px ${FONT}`;
+    ctx.textAlign = "right";
+    ctx.fillText(money(input.newFee), cx + cw - 26, boxY + 74);
+  } else {
   ctx.fillStyle = "#64748b";
   ctx.font = `700 12px ${FONT}`;
   ctx.fillText("ŞU ANKİ ÜCRET", cx + 26, boxY + 38);
@@ -182,6 +214,7 @@ export async function renderFeeNoticeImage(input: FeeNoticeInput): Promise<Blob>
   ctx.font = `700 34px ${FONT}`;
   ctx.textAlign = "right";
   ctx.fillText(money(input.newFee), cx + cw - 26, boxY + 80);
+  }
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#475569";
@@ -193,6 +226,8 @@ export async function renderFeeNoticeImage(input: FeeNoticeInput): Promise<Blob>
   ctx.fillStyle = "#0f172a";
   ctx.font = `400 19px ${FONT}`;
   closingLines.forEach((l, i) => ctx.fillText(l, cx, closingY + i * LINE_H));
+
+  if (ibans.length) drawIbanBlock(ctx, ibans, cardX, ibanY, cardW, cx, cw, IBAN_ROW);
 
   return await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Resim oluşturulamadı"))), "image/png")

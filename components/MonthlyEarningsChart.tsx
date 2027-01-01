@@ -8,9 +8,9 @@ import { TR_MONTHS_SHORT, money } from "@/lib/utils";
 function CustomTooltip({ active, payload, label }: any) {
   if (!active || !payload || !payload.length) return null;
   return (
-    <div className="rounded-xl border border-[#26364f] bg-[#101828] px-3 py-2 shadow-xl backdrop-blur-sm">
+    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-xl backdrop-blur-sm">
       <div className="text-[11px] text-muted mb-0.5">{label}</div>
-      <div className="text-sm font-bold text-white">{money(payload[0].value)}</div>
+      <div className="text-sm font-bold text-ink">{money(payload[0].value)}</div>
       <div className="text-[11px] text-muted mt-0.5">{payload[0].payload.count} ders</div>
       <div className="text-[11px] text-muted">Ortalama {money(payload[0].payload.avg)} / ders</div>
     </div>
@@ -41,14 +41,14 @@ export default function MonthlyEarningsChart({ rows: rowsProp }: { rows: Monthly
   return (
     <div className="card p-4">
       <div className="flex items-center justify-between mb-0.5">
-        <h2 className="text-sm font-bold text-white">Aylık Kazanç Trendi</h2>
+        <h2 className="text-sm font-bold text-ink">Aylık Kazanç Trendi</h2>
         {!loading && diffPct !== null && (
-          <span className={`text-xs font-semibold ${diff >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+          <span className={`text-xs font-semibold ${diff >= 0 ? "text-emerald-600" : "text-red-600"}`}>
             {diff >= 0 ? "▲" : "▼"} {Math.abs(diffPct)}% geçen aya göre
           </span>
         )}
       </div>
-      <div className="text-lg font-bold text-white">{loading ? "…" : money(currentTotal)}</div>
+      <div className="text-lg font-bold text-ink">{loading ? "…" : money(currentTotal)}</div>
       <div className="text-xs text-muted mb-2">
         {loading || !current ? "\u00a0" : `Bu ay ${current.count} ders · Ortalama ${money(current.avg)} / ders`}
       </div>
@@ -57,23 +57,23 @@ export default function MonthlyEarningsChart({ rows: rowsProp }: { rows: Monthly
         <div className="h-[150px] flex items-center justify-center text-sm text-muted">Yükleniyor…</div>
       ) : (
         <div className="h-[150px] w-full overflow-x-auto">
-          <div style={{ width: Math.max(chartData.length * 90, 220), height: "100%" }}>
+          <div style={{ minWidth: Math.max(chartData.length * 90, 220), width: "100%", height: "100%" }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 6, right: 8, bottom: 0, left: 0 }} barCategoryGap="28%">
                 <defs>
                   <linearGradient id="barFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#9333ea" />
-                    <stop offset="100%" stopColor="#2563eb" />
+                    <stop offset="0%" stopColor="#7c3aed" />
+                    <stop offset="100%" stopColor="#4f46e5" />
                   </linearGradient>
                   <linearGradient id="barFillLast" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#a855f7" />
-                    <stop offset="100%" stopColor="#3b82f6" />
+                    <stop offset="0%" stopColor="#8b5cf6" />
+                    <stop offset="100%" stopColor="#6366f1" />
                   </linearGradient>
                 </defs>
-                <CartesianGrid stroke="#1c2740" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} fontWeight={600} tickLine={false} axisLine={{ stroke: "#26364f" }} />
+                <CartesianGrid stroke="#eef0f4" strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="label" stroke="#64748b" fontSize={11} fontWeight={600} tickLine={false} axisLine={{ stroke: "#e2e8f0" }} />
                 <YAxis
-                  stroke="#94a3b8"
+                  stroke="#64748b"
                   fontSize={11}
                   fontWeight={600}
                   tickLine={false}

@@ -38,7 +38,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-4 max-w-[1200px]">
       <div>
-        <h1 className="text-2xl font-bold text-white mb-1">Dashboard</h1>
+        <h1 className="text-2xl font-bold text-ink mb-1">Dashboard</h1>
         <div className="flex items-center gap-3 text-sm text-muted">
           <span>
             {now.getDate()} {TR_MONTHS[now.getMonth()]} {now.getFullYear()} • {TR_DAYS[(now.getDay() + 6) % 7]}
@@ -48,11 +48,11 @@ export default function DashboardPage() {
       </div>
 
       <div className="flex gap-4 flex-wrap">
-        <Card title="Aylık Gelir" value={money(totals.planned)} subtitle="Bu ay planlanan tüm dersler" icon={<WalletIcon />} accent="#2563eb" />
-        <Card title="Yapılan" value={money(totals.earned)} subtitle="Bu ay yapılmış dersler" icon={<TrendingUpIcon />} accent="#22c55e" />
+        <Card title="Aylık Gelir" value={money(totals.planned)} subtitle="Bu ay planlanan tüm dersler" icon={<WalletIcon />} accent="#4f46e5" />
+        <Card title="Yapılan" value={money(totals.earned)} subtitle="Bu ay yapılmış dersler" icon={<TrendingUpIcon />} accent="#10b981" />
         <Card title="Alınan" value={money(totals.paid)} subtitle="Ödenen (peşin dahil)" icon={<CheckCircleIcon />} accent="#f59e0b" />
-        <Card title="Alınmayan" value={money(totals.unpaid)} subtitle="Aylık gelir − alınan" icon={<AlertIcon />} accent="#dc2626" />
-        <Card title="Ders Sayısı" value={`${totals.doneCount}/${totals.count}`} subtitle="Bu ay · yapılan / planlanan" icon={<CalendarIcon />} accent="#9333ea" />
+        <Card title="Alınmayan" value={money(totals.unpaid)} subtitle="Aylık gelir − alınan" icon={<AlertIcon />} accent="#ef4444" />
+        <Card title="Ders Sayısı" value={`${totals.doneCount}/${totals.count}`} subtitle="Bu ay · yapılan / planlanan" icon={<CalendarIcon />} accent="#8b5cf6" />
       </div>
 
       <MonthlyEarningsChart rows={earnings} />

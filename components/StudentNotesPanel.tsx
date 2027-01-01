@@ -51,7 +51,7 @@ export default function StudentNotesPanel() {
   return (
     <div className="card p-5 flex flex-col" style={{ height: 320 }}>
       <div className="flex items-center justify-between mb-4 shrink-0 gap-3">
-        <h2 className="text-sm font-bold text-white whitespace-nowrap shrink-0">Ders Notlarım</h2>
+        <h2 className="text-sm font-bold text-ink whitespace-nowrap shrink-0">Ders Notlarım</h2>
         <select
           className="input w-[170px]"
           value={studentId ?? 0}
@@ -72,15 +72,15 @@ export default function StudentNotesPanel() {
           <p className="text-sm text-muted">Bu öğrenci için henüz yapılmış ders yok.</p>
         ) : (
           history.map((lesson) => (
-            <div key={lesson.id} className="rounded-xl border border-[#1f2a40] bg-[#0e1626] p-3.5">
+            <div key={lesson.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
               <div className="flex items-baseline justify-between mb-2">
-                <span className="text-xs font-semibold text-white">
+                <span className="text-xs font-semibold text-ink">
                   {formatDate(lesson.lesson_date)} · {lesson.lesson_time} – {addMinutesToTime(lesson.lesson_time, DURATION_MIN)}
                 </span>
                 {lesson.topic && <span className="text-[11px] text-muted truncate ml-2">{lesson.topic}</span>}
               </div>
               <textarea
-                className="w-full bg-transparent text-sm text-[#dbe2ee] outline-none resize-none border border-transparent hover:border-[#26364f] focus:border-accent rounded-lg p-2 -m-2 transition-colors"
+                className="w-full bg-transparent text-sm text-slate-700 outline-none resize-none border border-transparent hover:border-slate-200 focus:border-accent rounded-lg p-2 -m-2 transition-colors"
                 rows={3}
                 placeholder="Nerede kaldık, ne işlendi, ödev vb..."
                 defaultValue={lesson.notes}

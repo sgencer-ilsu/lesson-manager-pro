@@ -64,13 +64,13 @@ export default function UnpaidLessonsPanel() {
     <div className="card p-5">
       <div className="mb-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-bold text-white">Ödemeler</h2>
-          <div className="flex rounded-lg border border-[#1f2a40] bg-[#101828] p-0.5 text-xs font-semibold">
+          <h2 className="text-base font-bold text-ink">Ödemeler</h2>
+          <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-semibold">
             {[lastMonth, thisMonth].map((m) => (
               <button
                 key={m}
                 onClick={() => setMonth(m)}
-                className={`px-3 py-1 rounded-md ${month === m ? "bg-[#26364f] text-white" : "text-muted hover:text-white"}`}
+                className={`px-3 py-1 rounded-md ${month === m ? "bg-white text-indigo-700 shadow-sm" : "text-muted hover:text-ink"}`}
               >
                 {TR_MONTHS[Number(m.slice(5, 7)) - 1]}
               </button>
@@ -79,14 +79,14 @@ export default function UnpaidLessonsPanel() {
         </div>
         <p className="text-xs text-muted mt-0.5">{monthLabel(month)} · öğrenci bazında, alfabetik</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-lg border border-[#1f2a40] bg-[#101828] px-3 py-2">
+          <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
             <div className="text-[11px] text-muted">Ödenmeyen</div>
-            <div className="text-lg font-bold text-amber-300">{money(data.unpaidThisMonth)}</div>
+            <div className="text-lg font-bold text-amber-600">{money(data.unpaidThisMonth)}</div>
             {data.unpaidPast > 0 && <div className="text-[11px] text-muted">+ önceki aylardan {money(data.unpaidPast)}</div>}
           </div>
-          <div className="rounded-lg border border-[#1f2a40] bg-[#101828] px-3 py-2">
+          <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
             <div className="text-[11px] text-muted">Ödenen</div>
-            <div className="text-lg font-bold text-emerald-300">{money(data.paidThisMonth)}</div>
+            <div className="text-lg font-bold text-emerald-600">{money(data.paidThisMonth)}</div>
           </div>
         </div>
       </div>
@@ -95,25 +95,25 @@ export default function UnpaidLessonsPanel() {
         <p className="text-sm text-muted">Yükleniyor…</p>
       ) : (
         <div className="flex flex-col gap-1.5 max-h-[420px] overflow-y-auto pr-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-300/80 mt-1 mb-0.5">Ödenmeyenler</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-600/80 mt-1 mb-0.5">Ödenmeyenler</div>
           {data.unpaid.length === 0 ? (
             <p className="text-sm text-muted mb-2">Ödenmemiş ders yok 🎉</p>
           ) : (
             data.unpaid.map((r) => (
-              <div key={`u-${r.student_id}`} className="flex items-center gap-3 rounded-lg border border-[#1f2a40] bg-[#101828] px-3 py-2">
+              <div key={`u-${r.student_id}`} className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-white break-words">{r.student_name}</div>
+                  <div className="text-sm font-semibold text-ink break-words">{r.student_name}</div>
                   <div className="text-[11px] text-muted">
                     {r.count} ders
                     {r.past > 0 && <span> · önceki aylardan {money(r.past)}</span>}
-                    {r.reportSent && <span className="text-sky-300"> · rapor gönderildi</span>}
+                    {r.reportSent && <span className="text-sky-600"> · rapor gönderildi</span>}
                   </div>
                 </div>
-                <div className="text-sm font-semibold text-amber-300 shrink-0 whitespace-nowrap">{money(r.total)}</div>
+                <div className="text-sm font-semibold text-amber-600 shrink-0 whitespace-nowrap">{money(r.total)}</div>
                 <button
                   onClick={() => markPaid(r)}
-                  className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-900/40 text-emerald-300 hover:brightness-110 shrink-0 whitespace-nowrap"
+                  className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-600 hover:brightness-110 shrink-0 whitespace-nowrap"
                   title={`${monthLabel(month)} ve önceki aylardan kalan ödenmemiş derslerini ödendi yap (sonraki aylara dokunmaz)`}
                 >
                   Ödendi
@@ -122,18 +122,18 @@ export default function UnpaidLessonsPanel() {
             ))
           )}
 
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300/80 mt-3 mb-0.5">Ödeyenler</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600/80 mt-3 mb-0.5">Ödeyenler</div>
           {data.paid.length === 0 ? (
             <p className="text-sm text-muted">{monthLabel(month)} için henüz ödeme yok.</p>
           ) : (
             data.paid.map((r) => (
-              <div key={`p-${r.student_id}`} className="flex items-center gap-3 rounded-lg border border-[#1f2a40] bg-[#101828]/60 px-3 py-2">
+              <div key={`p-${r.student_id}`} className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white/60 px-3 py-2">
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-white break-words">{r.student_name}</div>
+                  <div className="text-sm font-semibold text-ink break-words">{r.student_name}</div>
                   <div className="text-[11px] text-muted">{r.count} ders</div>
                 </div>
-                <div className="text-sm font-semibold text-emerald-300 shrink-0 whitespace-nowrap">{money(r.total)}</div>
+                <div className="text-sm font-semibold text-emerald-600 shrink-0 whitespace-nowrap">{money(r.total)}</div>
               </div>
             ))
           )}

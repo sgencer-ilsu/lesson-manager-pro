@@ -249,7 +249,7 @@ export default function WeekCalendar({
             <div
               key={i}
               className="flex-1 text-center text-xs font-bold py-2 rounded-t-md"
-              style={{ background: isToday ? "#1d4ed8" : "#172033", color: "#e5e7eb", height: headerPx }}
+              style={{ background: isToday ? "#4f46e5" : "#f1f3f8", color: isToday ? "#ffffff" : "#334155", height: headerPx }}
             >
               {DAY_NAMES[(new Date(d).getDay() + 6) % 7]} {d.getDate()}
             </div>
@@ -259,8 +259,8 @@ export default function WeekCalendar({
 
       <div
         ref={scrollRef}
-        className="overflow-y-auto rounded-b-md border border-[#26364f]"
-        style={{ maxHeight: compact ? "calc(100vh - 430px)" : "calc(100vh - 260px)", minHeight: 320, background: "#0f172a" }}
+        className="overflow-y-auto rounded-b-md border border-slate-200"
+        style={{ maxHeight: compact ? "calc(100vh - 430px)" : "calc(100vh - 260px)", minHeight: 320, background: "#ffffff" }}
       >
         <div className="flex relative" style={{ height: 24 * hourPx }}>
           {/* saat etiketleri */}
@@ -268,7 +268,7 @@ export default function WeekCalendar({
             {Array.from({ length: 24 }, (_, h) => (
               <div
                 key={h}
-                className="absolute right-2 text-[10px] text-[#94a3b8]"
+                className="absolute right-2 text-[10px] text-slate-500"
                 style={{ top: h * hourPx + 2 }}
               >
                 {String(h).padStart(2, "0")}:00
@@ -283,8 +283,8 @@ export default function WeekCalendar({
             return (
               <div
                 key={dayIndex}
-                className="flex-1 relative border-l border-[#26364f]"
-                style={{ background: isToday ? "rgba(37,99,235,0.09)" : "transparent" }}
+                className="flex-1 relative border-l border-slate-200"
+                style={{ background: isToday ? "rgba(79,70,229,0.05)" : "transparent" }}
                 onDragOver={(e) => onDayDragOver(dayIndex, e)}
                 onDrop={(e) => onDayDrop(dayIndex, e)}
                 onDoubleClick={(e) => {
@@ -297,7 +297,7 @@ export default function WeekCalendar({
               >
                 {/* saat çizgileri */}
                 {Array.from({ length: 24 }, (_, h) => (
-                  <div key={h} className="absolute left-0 right-0 border-t border-[#1c2740]" style={{ top: h * hourPx }} />
+                  <div key={h} className="absolute left-0 right-0 border-t border-slate-100" style={{ top: h * hourPx }} />
                 ))}
 
                 {layoutDayEvents(dayEvents).map(({ ev, col, cols }) => {
@@ -348,7 +348,7 @@ export default function WeekCalendar({
 
                 {dragPreview && dragPreview.dayIndex === dayIndex && (
                   <div
-                    className="absolute left-1 right-1 rounded-lg border-2 border-dashed border-white/70 bg-white/10 pointer-events-none flex items-start justify-center z-10"
+                    className="absolute left-1 right-1 rounded-lg border-2 border-dashed border-indigo-400 bg-indigo-50/60 pointer-events-none flex items-start justify-center z-10"
                     style={{
                       top: (dragPreview.minutes / 60) * hourPx,
                       height: Math.max(24, (DURATION_MIN / 60) * hourPx - 4),

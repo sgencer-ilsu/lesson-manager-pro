@@ -6,7 +6,6 @@ import { getStudents, addStudent, updateStudentField, getStudentsForMonth, setMo
 import type { Student } from "@/lib/types";
 import { monthKey as currentMonthKey } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
-import FeeNoticeDialog from "@/components/FeeNoticeDialog";
 
 const EMPTY = { name: "", school: "", subject: "", fee: "", parent_name: "", phone: "", email: "" };
 
@@ -20,8 +19,6 @@ export default function StudentsPage() {
   const [form, setForm] = useState(EMPTY);
   const [formActive, setFormActive] = useState(true);
   const [saving, setSaving] = useState(false);
-  // Ücret bilgilendirme resmi penceresi (sadece görsel, kayıtları değiştirmez)
-  const [noticeFor, setNoticeFor] = useState<Student | null>(null);
 
   async function load(m: string) {
     setStudents(await getStudentsForMonth(sb, m));
@@ -97,7 +94,7 @@ export default function StudentsPage() {
     <div className="max-w-[1100px] space-y-4">
       {/* Başlık + Ekle butonu */}
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-white">Öğrenciler</h1>
+        <h1 className="text-2xl font-bold text-ink">Öğrenciler</h1>
         <button className="btn-primary" onClick={() => { setForm(EMPTY); setFormActive(true); setShowModal(true); }}>
           + Yeni Öğrenci
         </button>
@@ -160,18 +157,11 @@ export default function StudentsPage() {
                       onClick={() => toggleActive(s)}
                       className={`text-xs font-semibold px-2 py-1 rounded-full transition-colors ${
                         s.active
-                          ? "bg-emerald-900/40 text-emerald-300 hover:bg-emerald-900/60"
-                          : "bg-[#1d2c4a] text-[#8b98b3] hover:bg-[#263450]"
+                          ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
+                          : "bg-slate-100 text-slate-500 hover:bg-slate-100"
                       }`}
                     >
                       {s.active ? "Aktif" : "Pasif"}
-                    </button>
-                    <button
-                      onClick={() => setNoticeFor(s)}
-                      className="text-xs font-semibold px-2 py-1 rounded-full bg-indigo-900/40 text-indigo-300 hover:bg-indigo-900/60 whitespace-nowrap"
-                      title="Veliye ücret güncellemesi bilgilendirme resmi hazırla (kayıtları değiştirmez)"
-                    >
-                      Ücret mesajı
                     </button>
                   </div>
                 </td>
@@ -179,7 +169,7 @@ export default function StudentsPage() {
             ))}
             {inactiveStudents.length > 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-2 text-[11px] text-muted tracking-wide border-t border-[#1a2337] bg-[#0c1424]">
+                <td colSpan={8} className="px-4 py-2 text-[11px] text-muted tracking-wide border-t border-slate-200 bg-slate-50">
                   PASSİF ÖĞRENCİLER
                 </td>
               </tr>
@@ -203,7 +193,7 @@ export default function StudentsPage() {
                 <td>
                   <button
                     onClick={() => toggleActive(s)}
-                    className="text-xs font-semibold px-2 py-1 rounded-full transition-colors bg-[#1d2c4a] text-[#8b98b3] hover:bg-[#263450]"
+                    className="text-xs font-semibold px-2 py-1 rounded-full transition-colors bg-slate-100 text-slate-500 hover:bg-slate-100"
                   >
                     Pasif
                   </button>
@@ -216,8 +206,8 @@ export default function StudentsPage() {
 
         {/* Alt özet */}
         {students.length > 0 && (
-          <div className="px-4 py-3 border-t border-[#1a2337] text-xs text-muted">
-            {month} ayında <span className="text-white font-semibold">{activeCount} aktif öğrenci</span> ile çalışıyorsunuz
+          <div className="px-4 py-3 border-t border-slate-200 text-xs text-muted">
+            {month} ayında <span className="text-ink font-semibold">{activeCount} aktif öğrenci</span> ile çalışıyorsunuz
             {students.length > activeCount && (
               <span className="ml-1">({students.length - activeCount} pasif)</span>
             )}.
@@ -226,21 +216,19 @@ export default function StudentsPage() {
       </div>
 
       {/* Modal */}
-      {noticeFor && <FeeNoticeDialog student={noticeFor} defaultMonth={month} onClose={() => setNoticeFor(null)} />}
-
       {showModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-4 px-4 md:items-center md:pt-0"
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-start justify-center pt-4 px-4 md:items-center md:pt-0"
           onClick={() => setShowModal(false)}
         >
           <div
-            className="w-full max-w-[440px] bg-[#101828] border border-[#24314c] rounded-2xl flex flex-col"
+            className="w-full max-w-[440px] bg-white border border-slate-200 rounded-2xl flex flex-col"
             style={{ maxHeight: "calc(100vh - 180px)" }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Scroll edilebilir içerik */}
             <div className="overflow-y-auto px-6 pt-6 pb-2 flex-1">
-              <h3 className="text-white font-bold text-lg mb-4">Yeni Öğrenci</h3>
+              <h3 className="text-ink font-bold text-lg mb-4">Yeni Öğrenci</h3>
               <div className="space-y-3">
                 <ModalField label="Öğrenci Adı *" value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
                 <ModalField label="Okul" value={form.school} onChange={(v) => setForm({ ...form, school: v })} />
@@ -256,7 +244,7 @@ export default function StudentsPage() {
               </div>
             </div>
             {/* Butonlar her zaman altta görünür */}
-            <div className="flex gap-2 px-6 py-4 border-t border-[#1a2338] shrink-0">
+            <div className="flex gap-2 px-6 py-4 border-t border-slate-200 shrink-0">
               <button className="btn-primary flex-1" onClick={save} disabled={saving || !form.name.trim()}>
                 {saving ? "Kaydediliyor…" : "Ekle"}
               </button>
@@ -273,7 +261,7 @@ function EditableCell({ value, onSave, suffix }: { value: string; onSave: (v: st
   return (
     <div className="flex items-center gap-1">
       <input
-        className="bg-transparent border-b border-transparent hover:border-[#2a3d63] focus:border-accent outline-none w-full py-0.5 min-w-0"
+        className="bg-transparent border-b border-transparent hover:border-slate-200 focus:border-accent outline-none w-full py-0.5 min-w-0"
         defaultValue={value}
         placeholder="—"
         onBlur={(e) => onSave(e.target.value)}

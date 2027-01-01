@@ -1199,6 +1199,7 @@ export async function moveCalendarItem(sb: SupabaseClient, ev: CalendarEvent, ne
 export type LessonRow = {
   row_type: "lesson" | "planned";
   row_id: number;
+  student_id?: number;
   lesson_date: string;
   lesson_time: string;
   topic: string;
@@ -1229,7 +1230,7 @@ export async function getLessonRows(
   if (statusFilter !== "Planlandı") {
     let q = sb
       .from("lessons")
-      .select("id,lesson_date,lesson_time,topic,fee,paid,group_id,students(name,school,subject)")
+      .select("id,student_id,lesson_date,lesson_time,topic,fee,paid,group_id,students(name,school,subject)")
       .gte("lesson_date", start)
       .lt("lesson_date", end);
     if (studentId) q = q.eq("student_id", studentId);
@@ -1239,14 +1240,14 @@ export async function getLessonRows(
     if (error) throw error;
     for (const r of data || []) {
       const s: any = (r as any).students;
-      rows.push({ row_type: "lesson", row_id: r.id, lesson_date: r.lesson_date, lesson_time: r.lesson_time, topic: r.topic || "", fee: r.fee, paid: r.paid, name: s?.name || "", school: s?.school || "", subject: s?.subject || "", group_id: (r as any).group_id ?? null, group_with: null });
+      rows.push({ row_type: "lesson", row_id: r.id, student_id: (r as any).student_id, lesson_date: r.lesson_date, lesson_time: r.lesson_time, topic: r.topic || "", fee: r.fee, paid: r.paid, name: s?.name || "", school: s?.school || "", subject: s?.subject || "", group_id: (r as any).group_id ?? null, group_with: null });
     }
   }
 
   if (statusFilter !== "Yapıldı") {
     let q = sb
       .from("planned")
-      .select("id,lesson_date,lesson_time,fee,note,paid,group_id,students(name,school,subject)")
+      .select("id,student_id,lesson_date,lesson_time,fee,note,paid,group_id,students(name,school,subject)")
       .gte("lesson_date", start)
       .lt("lesson_date", end)
       .is("materialized_lesson_id", null)
@@ -1258,7 +1259,7 @@ export async function getLessonRows(
     if (error) throw error;
     for (const r of data || []) {
       const s: any = (r as any).students;
-      rows.push({ row_type: "planned", row_id: r.id, lesson_date: r.lesson_date, lesson_time: r.lesson_time, topic: (r as any).note || "", fee: r.fee, paid: (r as any).paid || false, name: s?.name || "", school: s?.school || "", subject: s?.subject || "", group_id: (r as any).group_id ?? null, group_with: null });
+      rows.push({ row_type: "planned", row_id: r.id, student_id: (r as any).student_id, lesson_date: r.lesson_date, lesson_time: r.lesson_time, topic: (r as any).note || "", fee: r.fee, paid: (r as any).paid || false, name: s?.name || "", school: s?.school || "", subject: s?.subject || "", group_id: (r as any).group_id ?? null, group_with: null });
     }
   }
 
@@ -1281,7 +1282,7 @@ export async function getCarryoverRows(sb: SupabaseClient, studentId: number, mo
   if (start <= from) return [];
   const { data, error } = await sb
     .from("lessons")
-    .select("id,lesson_date,lesson_time,topic,fee,paid,group_id,students(name,school,subject)")
+    .select("id,student_id,lesson_date,lesson_time,topic,fee,paid,group_id,students(name,school,subject)")
     .eq("student_id", studentId)
     .eq("paid", false)
     .gte("lesson_date", from)
@@ -1292,6 +1293,7 @@ export async function getCarryoverRows(sb: SupabaseClient, studentId: number, mo
   const rows: LessonRow[] = (data || []).map((r: any) => ({
     row_type: "lesson",
     row_id: r.id,
+    student_id: r.student_id,
     lesson_date: r.lesson_date,
     lesson_time: r.lesson_time,
     topic: r.topic || "",
@@ -1476,5 +1478,66 @@ export async function markPaymentRequested(sb: SupabaseClient, studentId: number
   const { error } = await sb
     .from("payment_requests")
     .upsert({ student_id: studentId, month }, { onConflict: "user_id,student_id,month", ignoreDuplicates: true });
+  if (error) throw error;
+}
+
+
+// ============ VELİ MESAJLARI ============
+
+/** Ay sonu raporu listesi için: seçilen aydan ÖNCEKİ aylarda
+ *  (CARRYOVER_FROM_MONTH'tan itibaren) yapılmış ama ödenmemiş dersler,
+ *  tüm öğrenciler için tek sorguda. */
+export async function getAllCarryoverRows(sb: SupabaseClient, monthText: string): Promise<LessonRow[]> {
+  const { start } = monthRange(monthText);
+  const from = monthRange(CARRYOVER_FROM_MONTH).start;
+  if (start <= from) return [];
+  const { data, error } = await sb
+    .from("lessons")
+    .select("id,student_id,lesson_date,lesson_time,topic,fee,paid,group_id,students(name,school,subject)")
+    .eq("paid", false)
+    .gte("lesson_date", from)
+    .lt("lesson_date", start)
+    .order("lesson_date")
+    .order("lesson_time");
+  if (error) throw error;
+  const rows: LessonRow[] = (data || []).map((r: any) => ({
+    row_type: "lesson",
+    row_id: r.id,
+    student_id: r.student_id,
+    lesson_date: r.lesson_date,
+    lesson_time: r.lesson_time,
+    topic: r.topic || "",
+    fee: r.fee,
+    paid: false,
+    name: r.students?.name || "",
+    school: r.students?.school || "",
+    subject: r.students?.subject || "",
+    group_id: r.group_id ?? null,
+    group_with: null,
+  }));
+  await fillGroupPartners(sb, rows);
+  return rows;
+}
+
+/** O ay için veli raporu gönderilmiş (kopyalanmış/indirilmiş) öğrenciler. */
+export async function getRequestedStudentIds(sb: SupabaseClient, month: string): Promise<Set<number>> {
+  const { data, error } = await sb.from("payment_requests").select("student_id").eq("month", month);
+  if (error) return new Set();
+  return new Set((data || []).map((r: any) => r.student_id));
+}
+
+export type IbanSetting = { bank: string; holder: string; iban: string };
+
+/** Kayıtlı IBAN'lar (app_settings tablosu). Tablo yoksa null döner. */
+export async function getIbans(sb: SupabaseClient): Promise<IbanSetting[] | null> {
+  const { data, error } = await sb.from("app_settings").select("ibans").maybeSingle();
+  if (error) return null;
+  return Array.isArray(data?.ibans) ? (data!.ibans as IbanSetting[]) : [];
+}
+
+export async function saveIbans(sb: SupabaseClient, ibans: IbanSetting[]) {
+  const { data: u } = await sb.auth.getUser();
+  if (!u.user) throw new Error("Oturum bulunamadı");
+  const { error } = await sb.from("app_settings").upsert({ user_id: u.user.id, ibans, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
   if (error) throw error;
 }

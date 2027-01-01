@@ -131,7 +131,7 @@ export default function LessonFormDialog({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-white font-bold mb-4">{isEdit ? "Dersi Düzenle" : "Yeni Ders"}</h3>
+        <h3 className="text-ink font-bold mb-4">{isEdit ? "Dersi Düzenle" : "Yeni Ders"}</h3>
 
         <div className="space-y-3">
           {isGroupEdit ? (
@@ -176,7 +176,7 @@ export default function LessonFormDialog({
                     </option>
                   ))}
               </select>
-              {groupInvalid && <p className="text-xs text-red-400 mt-1">İki farklı öğrenci seçmelisin.</p>}
+              {groupInvalid && <p className="text-xs text-red-600 mt-1">İki farklı öğrenci seçmelisin.</p>}
             </div>
           )}
           <div className="flex gap-3">
@@ -215,7 +215,7 @@ export default function LessonFormDialog({
         </div>
 
         {saveError && (
-          <p className="text-sm text-red-400 mt-4 break-words">Kaydedilemedi: {saveError}</p>
+          <p className="text-sm text-red-600 mt-4 break-words">Kaydedilemedi: {saveError}</p>
         )}
 
         <div className="flex gap-2 mt-6">

@@ -8,7 +8,7 @@ export default function RecurringScopeDialog({
   return (
     <div className="modal-backdrop" onClick={() => onChoice(null)}>
       <div className="modal max-w-[380px]" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-white font-bold mb-2">Yinelenen ders</h3>
+        <h3 className="text-ink font-bold mb-2">Yinelenen ders</h3>
         <p className="text-sm text-muted mb-5">Bu yinelenen ders nasıl {actionText}?</p>
         <div className="flex flex-col gap-2">
           <button className="btn-primary" onClick={() => onChoice("one")}>

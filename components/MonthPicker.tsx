@@ -49,7 +49,7 @@ export default function MonthPicker({ value, onChange }: { value: string; onChan
               <button type="button" className="btn px-2 py-1" onClick={() => setPickerYear((yy) => yy - 1)}>
                 ‹
               </button>
-              <span className="text-sm font-bold text-white">{pickerYear}</span>
+              <span className="text-sm font-bold text-ink">{pickerYear}</span>
               <button type="button" className="btn px-2 py-1" onClick={() => setPickerYear((yy) => yy + 1)}>
                 ›
               </button>
@@ -62,7 +62,7 @@ export default function MonthPicker({ value, onChange }: { value: string; onChan
                     type="button"
                     key={label}
                     className={`text-xs py-2 rounded-lg font-semibold transition-colors ${
-                      isSelected ? "bg-accent text-white" : "text-muted hover:bg-[#16213a] hover:text-white"
+                      isSelected ? "bg-accent text-white" : "text-muted hover:bg-slate-100 hover:text-ink"
                     }`}
                     onClick={() => {
                       onChange(`${pickerYear}-${String(i + 1).padStart(2, "0")}`);
