@@ -1,24 +1,42 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { countLessons, getStudents, getLessonRows, updateLessonTopic, updatePlannedTopic, updateLessonPaid, updatePlannedPaid, type LessonRow } from "@/lib/data";
 import { exportCSV, exportPDF } from "@/lib/export";
-import { exportStudentImage } from "@/lib/studentImage";
-import { TZ_OPTIONS } from "@/lib/timezones";
 import type { Student } from "@/lib/types";
-import { money, monthKey } from "@/lib/utils";
+import { money, monthKey, TR_DAYS_SHORT, TR_MONTHS } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
 
-function StatChip({ label, value, tone }: { label: string; value: string; tone?: "emerald" | "amber" | "red" }) {
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "emerald" | "amber" | "red" }) {
   const valueColor = tone === "emerald" ? "text-emerald-600" : tone === "amber" ? "text-amber-600" : tone === "red" ? "text-red-600" : "text-ink";
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 min-w-[110px] shadow-sm">
+    <div className="bg-white px-4 py-3">
       <div className="text-[11px] text-muted font-medium">{label}</div>
-      <div className={`text-base font-bold ${valueColor}`}>{value}</div>
+      <div className={`text-[17px] font-bold tabular-nums whitespace-nowrap ${valueColor}`}>{value}</div>
     </div>
   );
+}
+
+function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly T[]; onChange: (v: T) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-muted font-medium">{label}</span>
+      <div className="seg">
+        {options.map((o) => (
+          <button key={o} className={value === o ? "on" : ""} onClick={() => onChange(o)}>
+            {o}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** "2027-01-04" → "4 Ocak" + "Pzt" */
+function dateParts(iso: string) {
+  const d = new Date(`${iso}T00:00:00`);
+  return { day: `${d.getDate()} ${TR_MONTHS[d.getMonth()]}`, wd: TR_DAYS_SHORT[(d.getDay() + 6) % 7] };
 }
 
 export default function LessonsPage() {
@@ -30,9 +48,6 @@ export default function LessonsPage() {
   const [paidFilter, setPaidFilter] = useState<"Tümü" | "Ödendi" | "Ödenmedi">("Tümü");
   const [rows, setRows] = useState<LessonRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [tzKey, setTzKey] = useState("UK");
-  const [imgBusy, setImgBusy] = useState(false);
-  const [imgMsg, setImgMsg] = useState("");
 
   useEffect(() => {
     // Pasif öğrenciler de dahil: o ayki ders/ödeme geçmişini görebilmek için
@@ -83,113 +98,63 @@ export default function LessonsPage() {
   const planned = rows.filter((r) => r.row_type === "planned").reduce((a, r) => a + (r.fee || 0), 0);
   const paid = rows.filter((r) => r.paid).reduce((a, r) => a + (r.fee || 0), 0);
   const unpaid = rows.filter((r) => !r.paid).reduce((a, r) => a + (r.fee || 0), 0);
-  async function makeStudentImage() {
-    if (!studentName || rows.length === 0) return;
-    setImgBusy(true);
-    setImgMsg("");
-    try {
-      const { copied } = await exportStudentImage(rows, month, studentName, tzKey);
-      setImgMsg(copied ? "Resim indirildi ve panoya kopyalandı (WhatsApp Web'de Ctrl+V ile yapıştırabilirsin)." : "Resim indirildi.");
-    } catch (e: any) {
-      setImgMsg("Resim oluşturulamadı: " + (e?.message || "bilinmeyen hata"));
-    } finally {
-      setImgBusy(false);
-    }
-  }
-
   const studentName = studentId ? students.find((s) => s.id === studentId)?.name || null : null;
-  const parentName = studentId ? students.find((s) => s.id === studentId)?.parent_name || "" : "";
+  const filtered = studentId !== null || statusFilter !== "Tümü" || paidFilter !== "Tümü";
 
   return (
-    <div className="max-w-[1200px] space-y-5">
-      <h1 className="text-2xl font-bold text-ink">Dersler</h1>
-
-      <div className="card p-4">
-        <div className="flex flex-wrap items-end gap-4">
-          <div>
-            <label className="block text-xs text-muted mb-1.5">Ay</label>
-            <MonthPicker value={month} onChange={setMonth} />
-          </div>
-          <div>
-            <label className="block text-xs text-muted mb-1.5">Öğrenci</label>
-            <select className="input w-[180px]" value={studentId ?? 0} onChange={(e) => setStudentId(Number(e.target.value) || null)}>
-              <option value={0}>Tümü</option>
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                  {!s.active ? " (Pasif)" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs text-muted mb-1.5">Durum</label>
-            <select className="input w-[130px]" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)}>
-              <option>Tümü</option>
-              <option>Yapıldı</option>
-              <option>Planlandı</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs text-muted mb-1.5">Ödeme</label>
-            <select className="input w-[130px]" value={paidFilter} onChange={(e) => setPaidFilter(e.target.value as any)}>
-              <option>Tümü</option>
-              <option>Ödendi</option>
-              <option>Ödenmedi</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs text-muted mb-1.5">Öğrenci resmi: saat dilimi</label>
-            <select className="input w-[200px]" value={tzKey} onChange={(e) => setTzKey(e.target.value)}>
-              {TZ_OPTIONS.map((o) => (
-                <option key={o.key} value={o.key}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-wrap gap-2 ml-auto">
-            <button className="btn-primary" onClick={filter} disabled={loading}>
-              {loading ? "Filtreleniyor…" : "Filtrele"}
-            </button>
-            <button className="btn" onClick={() => exportCSV(rows, `ders_raporu_${month}.csv`)}>
-              CSV Aktar
-            </button>
-            <button className="btn" onClick={() => exportPDF(rows, month, studentName)}>
-              PDF Kaydet
-            </button>
-            <button
-              className="btn"
-              onClick={makeStudentImage}
-              disabled={imgBusy || !studentId || rows.length === 0}
-              title={!studentId ? "Resim için önce bir öğrenci seç" : "Ücretsiz, öğrencinin saatine çevrilmiş ders programı resmi (WhatsApp için)"}
-            >
-              {imgBusy ? "Hazırlanıyor…" : "Öğrenci Resmi"}
-            </button>
-          </div>
+    <div className="max-w-[1200px] space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-ink">Dersler</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthPicker value={month} onChange={setMonth} />
+          <button className="btn" onClick={() => exportCSV(rows, `ders_raporu_${month}.csv`)} disabled={rows.length === 0}>
+            CSV
+          </button>
+          <button className="btn" onClick={() => exportPDF(rows, month, studentName)} disabled={rows.length === 0}>
+            PDF
+          </button>
         </div>
-        <p className="text-xs text-muted mt-3">
-          Veli raporu, ücret bildirimi ve IBAN mesajları artık{" "}
-          <Link href="/messages" className="text-indigo-600 hover:underline">
-            Veli Mesajları
-          </Link>{" "}
-          sayfasında.
-        </p>
-        {imgMsg && <p className="text-xs text-muted mt-1">{imgMsg}</p>}
       </div>
 
-      <div className="flex flex-wrap gap-3">
-        <StatChip label="Toplam" value={money(total)} />
-        <StatChip label="Yapılan" value={money(done)} tone="emerald" />
-        <StatChip label="Planlanan" value={money(planned)} tone="amber" />
-        <StatChip label="Ödendi" value={money(paid)} tone="emerald" />
-        <StatChip label="Ödenmedi" value={money(unpaid)} tone="red" />
-        <StatChip label="Ders" value={String(countLessons(rows))} />
+      <div className="card px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted font-medium">Öğrenci</span>
+          <select className="input !w-[190px]" value={studentId ?? 0} onChange={(e) => setStudentId(Number(e.target.value) || null)}>
+            <option value={0}>Tümü</option>
+            {students.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+                {!s.active ? " (Pasif)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Seg label="Durum" value={statusFilter} options={["Tümü", "Yapıldı", "Planlandı"] as const} onChange={setStatusFilter} />
+        <Seg label="Ödeme" value={paidFilter} options={["Tümü", "Ödendi", "Ödenmedi"] as const} onChange={setPaidFilter} />
+        {filtered && (
+          <button
+            className="text-xs font-semibold text-indigo-600 hover:underline"
+            onClick={() => {
+              setStudentId(null);
+              setStatusFilter("Tümü");
+              setPaidFilter("Tümü");
+            }}
+          >
+            Filtreleri temizle
+          </button>
+        )}
       </div>
 
-      <div className="card overflow-hidden">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px rounded-2xl border border-slate-200 bg-slate-200 overflow-hidden shadow-sm">
+        <Stat label="Toplam" value={money(total)} />
+        <Stat label="Yapılan" value={money(done)} tone="emerald" />
+        <Stat label="Planlanan" value={money(planned)} tone="amber" />
+        <Stat label="Ödendi" value={money(paid)} tone="emerald" />
+        <Stat label="Ödenmedi" value={money(unpaid)} tone="red" />
+        <Stat label="Ders" value={String(countLessons(rows))} />
+      </div>
+
+      <div className={`card overflow-x-auto ${loading ? "opacity-60" : ""}`}>
         <table className="data-table">
           <thead>
             <tr>
@@ -199,7 +164,7 @@ export default function LessonsPage() {
               <th>Okul</th>
               <th>Ders</th>
               <th>Konu</th>
-              <th>Tutar</th>
+              <th className="!text-right">Tutar</th>
               <th>Durum</th>
               <th>Ödeme</th>
             </tr>
@@ -207,8 +172,10 @@ export default function LessonsPage() {
           <tbody>
             {rows.map((r) => (
               <tr key={`${r.row_type}-${r.row_id}`} className={r.row_type === "planned" ? "opacity-60" : ""}>
-                <td>{r.lesson_date}</td>
-                <td>{r.lesson_time}</td>
+                <td className="whitespace-nowrap">
+                  <span className="font-semibold">{dateParts(r.lesson_date).day}</span> <span className="text-muted">{dateParts(r.lesson_date).wd}</span>
+                </td>
+                <td className="tabular-nums">{r.lesson_time}</td>
                 <td>
                   {r.name}
                   {r.group_id && (
@@ -231,7 +198,7 @@ export default function LessonsPage() {
                     onBlur={(e) => toggleTopic(r, e.target.value)}
                   />
                 </td>
-                <td>{money(r.fee)}</td>
+                <td className="text-right tabular-nums font-semibold whitespace-nowrap">{money(r.fee)}</td>
                 <td>
                   <span
                     className={`text-xs font-semibold px-2 py-1 rounded-full ${
@@ -254,7 +221,7 @@ export default function LessonsPage() {
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <p className="text-sm text-muted p-5">Kayıt bulunamadı.</p>}
+        {rows.length === 0 && <p className="text-sm text-muted p-5">{loading ? "Yükleniyor…" : "Kayıt bulunamadı."}</p>}
       </div>
     </div>
   );
