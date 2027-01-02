@@ -78,6 +78,7 @@ export default function WeekCalendar({
   visibleDays = 7,
   onChanged,
   onEventsLoaded,
+  onSwipe,
 }: {
   weekStart: Date;
   compact?: boolean;
@@ -85,6 +86,8 @@ export default function WeekCalendar({
   onChanged?: () => void;
   /** Görünen aralıktaki dersler her yüklendiğinde çağrılır (ör. haftalık ders sayısı için). */
   onEventsLoaded?: (events: CalendarEvent[]) => void;
+  /** Dokunmatik ekranda parmakla yana kaydırınca çağrılır: 1 = sonraki günler, -1 = öncekiler. */
+  onSwipe?: (dir: 1 | -1) => void;
 }) {
   const sb = useMemo(() => createClient(), []);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -232,6 +235,31 @@ export default function WeekCalendar({
     requestMove(ev, toISODate(day), minutesToTime(minutes));
   }
 
+  // Parmakla yana kaydırma (telefon). Dikey kaydırma tarayıcıya bırakılır;
+  // hareket belirgin biçimde yataysa takvim parmağı izler ve bırakınca sayfa değişir.
+  const swipeRef = useRef<{ x: number; y: number; horizontal: boolean | null } | null>(null);
+  const [swipeDx, setSwipeDx] = useState(0);
+  function onTouchStart(e: React.TouchEvent) {
+    if (!onSwipe || e.touches.length !== 1) return;
+    swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, horizontal: null };
+  }
+  function onTouchMove(e: React.TouchEvent) {
+    const st = swipeRef.current;
+    if (!st) return;
+    const dx = e.touches[0].clientX - st.x;
+    const dy = e.touches[0].clientY - st.y;
+    if (st.horizontal === null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) st.horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
+    if (st.horizontal) setSwipeDx(dx);
+  }
+  function onTouchEnd(e: React.TouchEvent) {
+    const st = swipeRef.current;
+    swipeRef.current = null;
+    setSwipeDx(0);
+    if (!st || !st.horizontal || !onSwipe) return;
+    const dx = e.changedTouches[0].clientX - st.x;
+    if (Math.abs(dx) >= 60) onSwipe(dx < 0 ? 1 : -1);
+  }
+
   const today = toISODate(new Date());
   const now = new Date();
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -240,7 +268,21 @@ export default function WeekCalendar({
   const showNowLine = weekISOs.includes(today);
 
   return (
-    <div>
+    <div
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={() => {
+        swipeRef.current = null;
+        setSwipeDx(0);
+      }}
+      style={{
+        touchAction: onSwipe ? "pan-y" : undefined,
+        transform: swipeDx ? `translateX(${Math.max(-90, Math.min(90, swipeDx * 0.4))}px)` : undefined,
+        opacity: swipeDx ? 1 - Math.min(0.35, Math.abs(swipeDx) / 500) : undefined,
+        transition: swipeDx ? "none" : "transform 0.18s ease, opacity 0.18s ease",
+      }}
+    >
       <div className="flex" style={{ marginLeft: leftPx }}>
         {weekDates.map((d, i) => {
           const iso = toISODate(d);

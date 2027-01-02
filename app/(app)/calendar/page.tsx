@@ -90,12 +90,13 @@ export default function CalendarPage() {
         </span>
       </div>
 
-      <div className="card p-4">
+      <div className="card p-2 sm:p-4 overflow-hidden">
         <WeekCalendar
           key={`${refreshKey}-${visibleDays}`}
           weekStart={viewStart}
           visibleDays={visibleDays}
           onChanged={() => {}}
+          onSwipe={(dir) => setViewStart((v) => addDays(v, dir * step))}
           onEventsLoaded={(evs) => setLessonCount(evs.length)}
         />
       </div>
