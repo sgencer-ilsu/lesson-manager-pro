@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import WeekCalendar from "@/components/WeekCalendar";
 import MonthCalendar from "@/components/MonthCalendar";
+import SwipePager, { type PagerHandle } from "@/components/SwipePager";
 import LessonFormDialog from "@/components/LessonFormDialog";
 import { createClient } from "@/lib/supabase/client";
 import { planLessonOrGroup } from "@/lib/data";
-import { addDays, mondayOf, TR_DAYS, TR_MONTHS } from "@/lib/utils";
+import { addDays, mondayOf, toISODate, TR_DAYS, TR_MONTHS } from "@/lib/utils";
 import { emitLessonsChanged } from "@/lib/events";
 
 type View = "day" | "week" | "month";
@@ -47,11 +48,16 @@ export default function CalendarPage() {
     return () => window.removeEventListener("resize", check);
   }, []);
 
-  const start = view === "month" ? firstOfMonth(cursor) : view === "week" ? mondayOf(cursor) : cursor;
+  const pagerRef = useRef<PagerHandle>(null);
+
+  const moved = (c: Date, dir: number) => (view === "month" ? new Date(c.getFullYear(), c.getMonth() + dir, 1) : addDays(c, dir * (view === "week" ? 7 : 1)));
+  const startOf = (c: Date) => (view === "month" ? firstOfMonth(c) : view === "week" ? mondayOf(c) : c);
+  const start = startOf(cursor);
+  // Önceki / şimdiki / sonraki sayfa: kaydırırken yandaki sayfa da görünür.
+  const pages = [startOf(moved(cursor, -1)), start, startOf(moved(cursor, 1))];
 
   function shift(dir: number) {
-    setLessonCount(null);
-    setCursor((c) => (view === "month" ? new Date(c.getFullYear(), c.getMonth() + dir, 1) : addDays(c, dir * (view === "week" ? 7 : 1))));
+    setCursor((c) => moved(c, dir));
   }
 
   function changeView(v: View) {
@@ -85,13 +91,13 @@ export default function CalendarPage() {
       {/* Navigasyon */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2 mb-3">
         <div className="flex items-center gap-2">
-          <button className="btn px-3 py-2 text-sm" onClick={() => shift(-1)} title="Önceki">
+          <button className="btn px-3 py-2 text-sm" onClick={() => pagerRef.current?.slide(-1)} title="Önceki">
             ‹
           </button>
           <button className="btn px-3 py-2 text-sm" onClick={() => setCursor(startOfToday())}>
             Bugün
           </button>
-          <button className="btn px-3 py-2 text-sm" onClick={() => shift(1)} title="Sonraki">
+          <button className="btn px-3 py-2 text-sm" onClick={() => pagerRef.current?.slide(1)} title="Sonraki">
             ›
           </button>
         </div>
@@ -108,28 +114,26 @@ export default function CalendarPage() {
         </span>
       </div>
 
-      <div className="card p-2 sm:p-4 overflow-hidden">
-        {view === "month" ? (
-          <MonthCalendar
-            key={`m-${refreshKey}`}
-            monthStart={start}
-            dense={isMobile}
-            onPickDay={openDay}
-            onEventsLoaded={(evs) => setLessonCount(evs.length)}
-            onSwipe={(dir) => shift(dir)}
-          />
-        ) : (
-          <WeekCalendar
-            key={`${refreshKey}-${view}`}
-            weekStart={start}
-            visibleDays={view === "day" ? 1 : 7}
-            dense={isMobile && view === "week"}
-            onDayClick={view === "week" ? openDay : undefined}
-            onChanged={() => {}}
-            onEventsLoaded={(evs) => setLessonCount(evs.length)}
-            onSwipe={(dir) => shift(dir)}
-          />
-        )}
+      <div key={view} className="card p-2 sm:p-4 overflow-hidden cal-fade">
+        <SwipePager
+          ref={pagerRef}
+          pageKeys={pages.map((d) => `${view}-${refreshKey}-${toISODate(d)}`) as [string, string, string]}
+          onCommit={shift}
+          render={(i) =>
+            view === "month" ? (
+              <MonthCalendar monthStart={pages[i]} dense={isMobile} onPickDay={openDay} onEventsLoaded={i === 1 ? (evs) => setLessonCount(evs.length) : undefined} />
+            ) : (
+              <WeekCalendar
+                weekStart={pages[i]}
+                visibleDays={view === "day" ? 1 : 7}
+                dense={isMobile && view === "week"}
+                onDayClick={view === "week" ? openDay : undefined}
+                onChanged={() => {}}
+                onEventsLoaded={i === 1 ? (evs) => setLessonCount(evs.length) : undefined}
+              />
+            )
+          }
+        />
       </div>
 
       {showNew && (

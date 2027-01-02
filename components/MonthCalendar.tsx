@@ -6,7 +6,6 @@ import type { CalendarEvent } from "@/lib/types";
 import { getWeekEvents } from "@/lib/data";
 import { addDays, mondayOf, toISODate } from "@/lib/utils";
 import { onLessonsChanged } from "@/lib/events";
-import { useSwipe } from "./useSwipe";
 
 const DAY_NAMES = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 
@@ -17,7 +16,6 @@ export default function MonthCalendar({
   dense = false,
   onPickDay,
   onEventsLoaded,
-  onSwipe,
 }: {
   /** Ayın ilk günü */
   monthStart: Date;
@@ -26,13 +24,12 @@ export default function MonthCalendar({
   onPickDay: (date: Date) => void;
   /** Yalnızca bu aya ait dersler */
   onEventsLoaded?: (events: CalendarEvent[]) => void;
-  onSwipe?: (dir: 1 | -1) => void;
 }) {
   const sb = useMemo(() => createClient(), []);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const cbRef = useRef(onEventsLoaded);
   cbRef.current = onEventsLoaded;
-  const swipe = useSwipe(onSwipe);
 
   const month = monthStart.getMonth();
   const gridStart = mondayOf(monthStart);
@@ -49,7 +46,7 @@ export default function MonthCalendar({
       const rows = await getWeekEvents(sb, startISO, endISO);
       if (!alive) return;
       setEvents(rows);
-      cbRef.current?.(rows.filter((r) => r.lesson_date.startsWith(monthKey)));
+      setLoaded(true);
     };
     load();
     const off = onLessonsChanged(load);
@@ -58,6 +55,12 @@ export default function MonthCalendar({
       off();
     };
   }, [sb, startISO, endISO, monthKey]);
+
+  // Dersler yüklendiğinde ya da bu sayfa görünür sayfa olduğunda sayıyı bildir.
+  const reports = !!onEventsLoaded;
+  useEffect(() => {
+    if (loaded && reports) cbRef.current?.(events.filter((r) => r.lesson_date.startsWith(monthKey)));
+  }, [events, loaded, reports, monthKey]);
 
   const byDate = useMemo(() => {
     const m = new Map<string, CalendarEvent[]>();
@@ -73,7 +76,7 @@ export default function MonthCalendar({
   const maxChips = dense ? 0 : 3;
 
   return (
-    <div {...swipe.handlers} style={swipe.style}>
+    <div>
       <div className="grid grid-cols-7">
         {DAY_NAMES.map((n) => (
           <div key={n} className="text-center text-[11px] font-semibold text-muted py-2">

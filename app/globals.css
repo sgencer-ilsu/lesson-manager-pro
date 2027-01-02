@@ -177,6 +177,14 @@ select.input {
   .seg > button { padding: 8px 12px; }
 }
 
+/* Takvimde görünüm (Gün/Hafta/Ay) değişince yumuşak geçiş */
+@keyframes cal-fade {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.cal-fade { animation: cal-fade 220ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .cal-fade { animation: none; } }
+
 /* Tablolar mobilde yatay scroll yapsın */
 .card.overflow-hidden {
   overflow-x: auto;

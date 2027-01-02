@@ -5,10 +5,9 @@ import { createClient } from "@/lib/supabase/client";
 import type { CalendarEvent } from "@/lib/types";
 import { getWeekEvents, planLessonOrGroup, saveEvent, deleteEvent, moveCalendarItem, type RecurringScope } from "@/lib/data";
 import { addDays, addMinutesToTime, DURATION_MIN, timeToMinutes, minutesToTime, toISODate } from "@/lib/utils";
-import { emitLessonsChanged } from "@/lib/events";
+import { emitLessonsChanged, onLessonsChanged } from "@/lib/events";
 import LessonFormDialog from "./LessonFormDialog";
 import RecurringScopeDialog from "./RecurringScopeDialog";
-import { useSwipe } from "./useSwipe";
 
 const DAY_NAMES = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 
@@ -79,7 +78,6 @@ export default function WeekCalendar({
   visibleDays = 7,
   onChanged,
   onEventsLoaded,
-  onSwipe,
   dense = false,
   onDayClick,
 }: {
@@ -89,8 +87,6 @@ export default function WeekCalendar({
   onChanged?: () => void;
   /** Görünen aralıktaki dersler her yüklendiğinde çağrılır (ör. haftalık ders sayısı için). */
   onEventsLoaded?: (events: CalendarEvent[]) => void;
-  /** Dokunmatik ekranda parmakla yana kaydırınca çağrılır: 1 = sonraki günler, -1 = öncekiler. */
-  onSwipe?: (dir: 1 | -1) => void;
   /** Dar sütunlar (telefonda 7 günlük hafta): kartlarda yalnızca ad, daha küçük yazı. */
   dense?: boolean;
   /** Gün başlığına tıklanınca (ör. o günün görünümüne geçmek için). */
@@ -111,22 +107,34 @@ export default function WeekCalendar({
   const headerPx = dense ? 40 : 34;
   const leftPx = dense ? 34 : 50;
 
+  // Tarih nesnesi her çizimde yeniden oluşabilir; bağımlılıklarda metin hali kullanılır.
+  const weekISO = toISODate(weekStart);
+  const [loaded, setLoaded] = useState(false);
   const load = useCallback(async () => {
-    const end = addDays(weekStart, visibleDays - 1);
-    const rows = await getWeekEvents(sb, toISODate(weekStart), toISODate(end));
+    const from = new Date(`${weekISO}T00:00:00`);
+    const rows = await getWeekEvents(sb, weekISO, toISODate(addDays(from, visibleDays - 1)));
     setEvents(rows);
-    onEventsLoadedRef.current?.(rows);
-  }, [sb, weekStart, visibleDays]);
+    setLoaded(true);
+  }, [sb, weekISO, visibleDays]);
+
+  // Dersler yüklendiğinde ya da bu sayfa görünür sayfa olduğunda sayıyı bildir.
+  const reports = !!onEventsLoaded;
+  useEffect(() => {
+    if (loaded && reports) onEventsLoadedRef.current?.(events);
+  }, [events, loaded, reports]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  // Başka bir yerde (ör. yandaki hafta sayfasında) ders değişince bu da güncellensin.
+  useEffect(() => onLessonsChanged(load), [load]);
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 8 * hourPx;
     }
-  }, [weekStart, hourPx]);
+  }, [weekISO, hourPx]);
 
   function refresh() {
     load();
@@ -242,8 +250,6 @@ export default function WeekCalendar({
     requestMove(ev, toISODate(day), minutesToTime(minutes));
   }
 
-  const swipe = useSwipe(onSwipe);
-
   const today = toISODate(new Date());
   const now = new Date();
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -252,7 +258,7 @@ export default function WeekCalendar({
   const showNowLine = weekISOs.includes(today);
 
   return (
-    <div {...swipe.handlers} style={swipe.style}>
+    <div>
       <div className="flex" style={{ marginLeft: leftPx }}>
         {weekDates.map((d, i) => {
           const iso = toISODate(d);
@@ -274,6 +280,7 @@ export default function WeekCalendar({
 
       <div
         ref={scrollRef}
+        data-cal-scroll
         className="overflow-y-auto rounded-b-md border border-slate-200"
         style={{ maxHeight: compact ? "calc(100vh - 430px)" : "calc(100vh - 260px)", minHeight: 320, background: "#ffffff" }}
       >
