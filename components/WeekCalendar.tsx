@@ -8,6 +8,7 @@ import { addDays, addMinutesToTime, DURATION_MIN, timeToMinutes, minutesToTime, 
 import { emitLessonsChanged } from "@/lib/events";
 import LessonFormDialog from "./LessonFormDialog";
 import RecurringScopeDialog from "./RecurringScopeDialog";
+import { useSwipe } from "./useSwipe";
 
 const DAY_NAMES = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 
@@ -79,6 +80,8 @@ export default function WeekCalendar({
   onChanged,
   onEventsLoaded,
   onSwipe,
+  dense = false,
+  onDayClick,
 }: {
   weekStart: Date;
   compact?: boolean;
@@ -88,6 +91,10 @@ export default function WeekCalendar({
   onEventsLoaded?: (events: CalendarEvent[]) => void;
   /** Dokunmatik ekranda parmakla yana kaydırınca çağrılır: 1 = sonraki günler, -1 = öncekiler. */
   onSwipe?: (dir: 1 | -1) => void;
+  /** Dar sütunlar (telefonda 7 günlük hafta): kartlarda yalnızca ad, daha küçük yazı. */
+  dense?: boolean;
+  /** Gün başlığına tıklanınca (ör. o günün görünümüne geçmek için). */
+  onDayClick?: (date: Date) => void;
 }) {
   const sb = useMemo(() => createClient(), []);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -101,8 +108,8 @@ export default function WeekCalendar({
   onEventsLoadedRef.current = onEventsLoaded;
 
   const hourPx = compact ? 40 : 60;
-  const headerPx = 34;
-  const leftPx = 50;
+  const headerPx = dense ? 40 : 34;
+  const leftPx = dense ? 34 : 50;
 
   const load = useCallback(async () => {
     const end = addDays(weekStart, visibleDays - 1);
@@ -235,30 +242,7 @@ export default function WeekCalendar({
     requestMove(ev, toISODate(day), minutesToTime(minutes));
   }
 
-  // Parmakla yana kaydırma (telefon). Dikey kaydırma tarayıcıya bırakılır;
-  // hareket belirgin biçimde yataysa takvim parmağı izler ve bırakınca sayfa değişir.
-  const swipeRef = useRef<{ x: number; y: number; horizontal: boolean | null } | null>(null);
-  const [swipeDx, setSwipeDx] = useState(0);
-  function onTouchStart(e: React.TouchEvent) {
-    if (!onSwipe || e.touches.length !== 1) return;
-    swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, horizontal: null };
-  }
-  function onTouchMove(e: React.TouchEvent) {
-    const st = swipeRef.current;
-    if (!st) return;
-    const dx = e.touches[0].clientX - st.x;
-    const dy = e.touches[0].clientY - st.y;
-    if (st.horizontal === null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) st.horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
-    if (st.horizontal) setSwipeDx(dx);
-  }
-  function onTouchEnd(e: React.TouchEvent) {
-    const st = swipeRef.current;
-    swipeRef.current = null;
-    setSwipeDx(0);
-    if (!st || !st.horizontal || !onSwipe) return;
-    const dx = e.changedTouches[0].clientX - st.x;
-    if (Math.abs(dx) >= 60) onSwipe(dx < 0 ? 1 : -1);
-  }
+  const swipe = useSwipe(onSwipe);
 
   const today = toISODate(new Date());
   const now = new Date();
@@ -268,21 +252,7 @@ export default function WeekCalendar({
   const showNowLine = weekISOs.includes(today);
 
   return (
-    <div
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-      onTouchEnd={onTouchEnd}
-      onTouchCancel={() => {
-        swipeRef.current = null;
-        setSwipeDx(0);
-      }}
-      style={{
-        touchAction: onSwipe ? "pan-y" : undefined,
-        transform: swipeDx ? `translateX(${Math.max(-90, Math.min(90, swipeDx * 0.4))}px)` : undefined,
-        opacity: swipeDx ? 1 - Math.min(0.35, Math.abs(swipeDx) / 500) : undefined,
-        transition: swipeDx ? "none" : "transform 0.18s ease, opacity 0.18s ease",
-      }}
-    >
+    <div {...swipe.handlers} style={swipe.style}>
       <div className="flex" style={{ marginLeft: leftPx }}>
         {weekDates.map((d, i) => {
           const iso = toISODate(d);
@@ -290,10 +260,13 @@ export default function WeekCalendar({
           return (
             <div
               key={i}
-              className="flex-1 text-center text-xs font-bold py-2 rounded-t-md"
+              onClick={onDayClick ? () => onDayClick(d) : undefined}
+              className={`flex-1 min-w-0 text-center font-bold rounded-t-md flex items-center justify-center ${dense ? "flex-col text-[10px] leading-tight" : "gap-1 text-xs"} ${onDayClick ? "cursor-pointer" : ""}`}
               style={{ background: isToday ? "#4f46e5" : "#f1f3f8", color: isToday ? "#ffffff" : "#334155", height: headerPx }}
+              title={onDayClick ? "Günü aç" : undefined}
             >
-              {DAY_NAMES[(new Date(d).getDay() + 6) % 7]} {d.getDate()}
+              <span className={dense ? "font-medium opacity-80" : ""}>{DAY_NAMES[(new Date(d).getDay() + 6) % 7]}</span>
+              <span className={dense ? "text-[13px]" : ""}>{d.getDate()}</span>
             </div>
           );
         })}
@@ -310,10 +283,11 @@ export default function WeekCalendar({
             {Array.from({ length: 24 }, (_, h) => (
               <div
                 key={h}
-                className="absolute right-2 text-[10px] text-slate-500"
+                className={`absolute text-[10px] text-slate-500 ${dense ? "right-1" : "right-2"}`}
                 style={{ top: h * hourPx + 2 }}
               >
-                {String(h).padStart(2, "0")}:00
+                {String(h).padStart(2, "0")}
+                {dense ? "" : ":00"}
               </div>
             ))}
           </div>
@@ -366,7 +340,7 @@ export default function WeekCalendar({
                         e.stopPropagation();
                         setDialog({ kind: "edit", event: ev });
                       }}
-                      className="absolute rounded-lg px-2 py-1 cursor-pointer overflow-hidden text-white"
+                      className={`absolute cursor-pointer overflow-hidden text-white ${dense ? "rounded-md px-1 py-0.5" : "rounded-lg px-2 py-1"}`}
                       style={{
                         top,
                         height,
@@ -374,16 +348,25 @@ export default function WeekCalendar({
                         width: `calc(${widthPct}% - ${gap * 2}px)`,
                         background: ev.color,
                         opacity: ev.status === "done" ? 0.95 : 0.85,
-                        borderLeft: "3px solid #c4b5fd",
+                        borderLeft: dense ? undefined : "3px solid #c4b5fd",
                         zIndex: col + 1,
                       }}
                       title={`${ev.student_name} • ${ev.lesson_time}–${endText}`}
                     >
-                      <div className="text-[11px] font-bold truncate">{ev.student_name}</div>
-                      <div className="text-[10px] opacity-90 truncate">
-                        {ev.lesson_time} – {endText}
-                      </div>
-                      {!compact && cols === 1 && <div className="text-[10px] opacity-90 truncate">{subjLine}</div>}
+                      {dense ? (
+                        <>
+                          <div className="text-[9.5px] font-bold leading-tight break-words">{ev.student_name.split(/\s+/)[0]}</div>
+                          <div className="text-[8.5px] opacity-90 leading-tight">{ev.lesson_time}</div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-[11px] font-bold truncate">{ev.student_name}</div>
+                          <div className="text-[10px] opacity-90 truncate">
+                            {ev.lesson_time} – {endText}
+                          </div>
+                        </>
+                      )}
+                      {!compact && !dense && cols === 1 && <div className="text-[10px] opacity-90 truncate">{subjLine}</div>}
                     </div>
                   );
                 })}

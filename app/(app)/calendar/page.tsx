@@ -2,13 +2,27 @@
 
 import { useEffect, useState } from "react";
 import WeekCalendar from "@/components/WeekCalendar";
+import MonthCalendar from "@/components/MonthCalendar";
 import LessonFormDialog from "@/components/LessonFormDialog";
 import { createClient } from "@/lib/supabase/client";
 import { planLessonOrGroup } from "@/lib/data";
-import { addDays, mondayOf, TR_MONTHS } from "@/lib/utils";
+import { addDays, mondayOf, TR_DAYS, TR_MONTHS } from "@/lib/utils";
+import { emitLessonsChanged } from "@/lib/events";
 
-function formatTitle(start: Date, days: number) {
-  const end = addDays(start, days - 1);
+type View = "day" | "week" | "month";
+const VIEWS: { key: View; label: string }[] = [
+  { key: "day", label: "Gün" },
+  { key: "week", label: "Hafta" },
+  { key: "month", label: "Ay" },
+];
+
+const startOfToday = () => new Date(new Date().setHours(0, 0, 0, 0));
+const firstOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
+
+function formatTitle(view: View, start: Date) {
+  if (view === "month") return `${TR_MONTHS[start.getMonth()]} ${start.getFullYear()}`;
+  if (view === "day") return `${start.getDate()} ${TR_MONTHS[start.getMonth()]} ${start.getFullYear()} · ${TR_DAYS[(start.getDay() + 6) % 7]}`;
+  const end = addDays(start, 6);
   if (start.getMonth() === end.getMonth()) {
     return `${start.getDate()}–${end.getDate()} ${TR_MONTHS[start.getMonth()]} ${end.getFullYear()}`;
   }
@@ -18,7 +32,10 @@ function formatTitle(start: Date, days: number) {
 export default function CalendarPage() {
   const sb = createClient();
   const [isMobile, setIsMobile] = useState(false);
-  const [viewStart, setViewStart] = useState(mondayOf(new Date()));
+  // Takvim her açılışta Hafta görünümüyle başlar; Gün/Ay yalnızca seçilince.
+  const [view, setView] = useState<View>("week");
+  // Görünümün içinde bulunduğu gün; hafta/ay başlangıcı bundan türetilir.
+  const [cursor, setCursor] = useState(startOfToday);
   const [showNew, setShowNew] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [lessonCount, setLessonCount] = useState<number | null>(null);
@@ -30,30 +47,30 @@ export default function CalendarPage() {
     return () => window.removeEventListener("resize", check);
   }, []);
 
-  // Mobilde bugünden başla, masaüstünde haftanın Pazartesi'sinden
-  useEffect(() => {
-    if (isMobile) {
-      setViewStart(new Date(new Date().setHours(0, 0, 0, 0)));
-    } else {
-      setViewStart(mondayOf(new Date()));
-    }
-  }, [isMobile]);
+  const start = view === "month" ? firstOfMonth(cursor) : view === "week" ? mondayOf(cursor) : cursor;
 
-  const visibleDays = isMobile ? 3 : 7;
-  const step = visibleDays;
+  function shift(dir: number) {
+    setLessonCount(null);
+    setCursor((c) => (view === "month" ? new Date(c.getFullYear(), c.getMonth() + dir, 1) : addDays(c, dir * (view === "week" ? 7 : 1))));
+  }
+
+  function changeView(v: View) {
+    if (v === view) return;
+    setLessonCount(null);
+    setView(v);
+  }
+
+  function openDay(d: Date) {
+    setLessonCount(null);
+    setCursor(d);
+    setView("day");
+  }
 
   async function handleNewSave(fields: any) {
     await planLessonOrGroup(sb, fields);
     setShowNew(false);
     setRefreshKey((k) => k + 1);
-  }
-
-  function goToday() {
-    if (isMobile) {
-      setViewStart(new Date(new Date().setHours(0, 0, 0, 0)));
-    } else {
-      setViewStart(mondayOf(new Date()));
-    }
+    emitLessonsChanged();
   }
 
   return (
@@ -66,44 +83,58 @@ export default function CalendarPage() {
       </div>
 
       {/* Navigasyon */}
-      <div className="flex items-center gap-2 mb-3">
-        <button
-          className="btn px-3 py-2 text-sm"
-          onClick={() => setViewStart(addDays(viewStart, -step))}
-        >
-          ‹
-        </button>
-        <button className="btn px-3 py-2 text-sm" onClick={goToday}>
-          Bugün
-        </button>
-        <button
-          className="btn px-3 py-2 text-sm"
-          onClick={() => setViewStart(addDays(viewStart, step))}
-        >
-          ›
-        </button>
-        <span className="flex-1 text-center text-sm font-semibold text-ink">
-          {formatTitle(viewStart, visibleDays)}
-          {lessonCount !== null && (
-            <span className="ml-1.5 font-normal text-muted">({lessonCount} ders)</span>
-          )}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 mb-3">
+        <div className="flex items-center gap-2">
+          <button className="btn px-3 py-2 text-sm" onClick={() => shift(-1)} title="Önceki">
+            ‹
+          </button>
+          <button className="btn px-3 py-2 text-sm" onClick={() => setCursor(startOfToday())}>
+            Bugün
+          </button>
+          <button className="btn px-3 py-2 text-sm" onClick={() => shift(1)} title="Sonraki">
+            ›
+          </button>
+        </div>
+        <div className="seg ml-auto sm:order-last">
+          {VIEWS.map((v) => (
+            <button key={v.key} className={view === v.key ? "on" : ""} onClick={() => changeView(v.key)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+        <span className="basis-full sm:basis-0 sm:flex-1 text-center text-sm font-semibold text-ink">
+          {formatTitle(view, start)}
+          {lessonCount !== null && <span className="ml-1.5 font-normal text-muted">({lessonCount} ders)</span>}
         </span>
       </div>
 
       <div className="card p-2 sm:p-4 overflow-hidden">
-        <WeekCalendar
-          key={`${refreshKey}-${visibleDays}`}
-          weekStart={viewStart}
-          visibleDays={visibleDays}
-          onChanged={() => {}}
-          onSwipe={(dir) => setViewStart((v) => addDays(v, dir * step))}
-          onEventsLoaded={(evs) => setLessonCount(evs.length)}
-        />
+        {view === "month" ? (
+          <MonthCalendar
+            key={`m-${refreshKey}`}
+            monthStart={start}
+            dense={isMobile}
+            onPickDay={openDay}
+            onEventsLoaded={(evs) => setLessonCount(evs.length)}
+            onSwipe={(dir) => shift(dir)}
+          />
+        ) : (
+          <WeekCalendar
+            key={`${refreshKey}-${view}`}
+            weekStart={start}
+            visibleDays={view === "day" ? 1 : 7}
+            dense={isMobile && view === "week"}
+            onDayClick={view === "week" ? openDay : undefined}
+            onChanged={() => {}}
+            onEventsLoaded={(evs) => setLessonCount(evs.length)}
+            onSwipe={(dir) => shift(dir)}
+          />
+        )}
       </div>
 
       {showNew && (
         <LessonFormDialog
-          target={{ mode: "new", date: new Date(), time: null }}
+          target={{ mode: "new", date: view === "day" ? cursor : new Date(), time: null }}
           onClose={() => setShowNew(false)}
           onSave={handleNewSave}
         />
