@@ -8,19 +8,23 @@ export default function MobileNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 flex md:hidden border-t border-slate-200 bg-white/95 backdrop-blur">
+    <nav
+      className="fixed bottom-0 inset-x-0 z-50 grid grid-cols-5 md:hidden border-t border-slate-200 bg-white/95 backdrop-blur shadow-[0_-4px_16px_-8px_rgba(15,23,42,0.12)]"
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+    >
       {NAV_ITEMS.map((item) => {
         const active = pathname.startsWith(item.href);
         return (
           <Link
             key={item.href}
             href={item.href}
-            className={`flex-1 flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-medium transition-colors ${
+            aria-current={active ? "page" : undefined}
+            className={`min-w-0 min-h-[58px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] font-medium select-none [touch-action:manipulation] [-webkit-tap-highlight-color:transparent] active:bg-slate-50 ${
               active ? "text-indigo-600" : "text-slate-500"
             }`}
           >
-            {item.icon}
-            {item.short}
+            <span className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors ${active ? "bg-indigo-50" : ""}`}>{item.icon}</span>
+            <span className="truncate max-w-full">{item.short}</span>
           </Link>
         );
       })}

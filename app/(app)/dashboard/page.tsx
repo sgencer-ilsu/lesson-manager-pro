@@ -47,7 +47,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="flex gap-4 flex-wrap">
+      <div className="grid grid-cols-2 gap-3 sm:flex sm:gap-4 sm:flex-wrap [&>*:last-child]:col-span-2">
         <Card title="Aylık Gelir" value={money(totals.planned)} subtitle="Bu ay planlanan tüm dersler" icon={<WalletIcon />} accent="#4f46e5" />
         <Card title="Yapılan" value={money(totals.earned)} subtitle="Bu ay yapılmış dersler" icon={<TrendingUpIcon />} accent="#10b981" />
         <Card title="Alınan" value={money(totals.paid)} subtitle="Ödenen (peşin dahil)" icon={<CheckCircleIcon />} accent="#f59e0b" />

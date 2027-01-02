@@ -350,7 +350,7 @@ export default function MessagesPage() {
         </div>
       </div>
 
-      <div className="seg">
+      <div className="seg !grid grid-cols-2 w-full sm:!inline-flex sm:w-auto">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -513,7 +513,7 @@ export default function MessagesPage() {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2 mt-4">
+              <div className="flex flex-wrap items-center gap-2 mt-4 [&>button]:flex-1 sm:[&>button]:flex-none [&>button]:whitespace-nowrap">
                 <button className="btn-primary min-w-[120px]" onClick={copy} disabled={!job || busy}>
                   {tab === "iban" ? "1 · Kartı kopyala" : "Kopyala"}
                 </button>
@@ -525,8 +525,8 @@ export default function MessagesPage() {
                     2 · Metni kopyala
                   </button>
                 )}
-                <span className="flex-1" />
-                <button className={`btn ${tab === "iban" ? "hidden" : ""}`} onClick={next} disabled={idx < 0 || idx >= entries.length - 1}>
+                <span className="hidden sm:block flex-1" />
+                <button className={`btn basis-full sm:basis-auto ${tab === "iban" ? "hidden" : ""}`} onClick={next} disabled={idx < 0 || idx >= entries.length - 1}>
                   Sonraki öğrenci →
                 </button>
               </div>
